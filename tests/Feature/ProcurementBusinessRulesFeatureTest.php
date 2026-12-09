@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Http\Requests\StorePurchaseOrderRequest;
 use App\Http\Requests\StoreVoucherRequest;
 use App\Models\Office;
@@ -21,12 +22,14 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
 {
     use RefreshDatabase;
 
+    private array $usersByRole = [];
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-        foreach (['Viewer', 'Endorser', 'Administrator'] as $role) {
-            User::factory()->create(['office_id' => Office::factory()->create()->id])->assignRole($role);
+        foreach (SsoRole::cases() as $role) {
+            $this->usersByRole[$role->value] = User::factory()->create(['office_id' => Office::factory()->create()->id])
+                ->setCurrentSsoRole($role);
         }
     }
 
@@ -34,7 +37,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     {
         $procurement = $this->createProcurement();
 
-        $response = $this->actingAs(User::role('Endorser')->first())
+        $response = $this->actingAs($this->usersByRole['standard'])
             ->post(route('procurements.purchase-orders.store', $procurement), $this->poInput());
 
         $response->assertRedirect();
@@ -47,7 +50,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
         $procurement = $this->createProcurement();
         $this->createPurchaseRequest($procurement);
 
-        $response = $this->actingAs(User::role('Endorser')->first())
+        $response = $this->actingAs($this->usersByRole['standard'])
             ->post(route('procurements.purchase-orders.store', $procurement), $this->poInput());
 
         $response->assertRedirect(route('procurements.show', $procurement));
@@ -60,9 +63,10 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
         $procurement = $this->createProcurement();
         $this->createPurchaseRequest($procurement);
 
-        $response = $this->actingAs(User::role('Endorser')->first())
+        $response = $this->actingAs($this->usersByRole['standard'])
             ->post(route('procurements.vouchers.store', $procurement), [
-                'reference_number' => 'VCH-TEST-001',
+                'ref_year' => '2026',
+                'ref_month' => '10',
                 'payee' => 'Demo Payee',
             ]);
 
@@ -77,9 +81,10 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
         $pr = $this->createPurchaseRequest($procurement);
         $this->createPurchaseOrder($procurement, $pr);
 
-        $response = $this->actingAs(User::role('Endorser')->first())
+        $response = $this->actingAs($this->usersByRole['standard'])
             ->post(route('procurements.vouchers.store', $procurement), [
-                'reference_number' => 'VCH-TEST-001',
+                'ref_year' => '2026',
+                'ref_month' => '10',
                 'payee' => 'Demo Payee',
             ]);
 
@@ -103,7 +108,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     /** @test */
     public function authorization_fails_for_viewer_role_on_po_request(): void
     {
-        $user = User::role('Viewer')->first();
+        $user = $this->usersByRole['guest'];
         $procurement = $this->createProcurement();
 
         $request = StorePurchaseOrderRequest::createFrom(
@@ -117,7 +122,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     /** @test */
     public function authorization_passes_for_endorser_role_on_po_request(): void
     {
-        $user = User::role('Endorser')->first();
+        $user = $this->usersByRole['standard'];
         $procurement = $this->createProcurement();
 
         $request = StorePurchaseOrderRequest::createFrom(
@@ -131,7 +136,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     /** @test */
     public function authorization_fails_for_viewer_role_on_vch_request(): void
     {
-        $user = User::role('Viewer')->first();
+        $user = $this->usersByRole['guest'];
         $procurement = $this->createProcurement();
 
         $request = StoreVoucherRequest::createFrom(
@@ -145,7 +150,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     /** @test */
     public function authorization_passes_for_administrator_role_on_vch_request(): void
     {
-        $user = User::role('Administrator')->first();
+        $user = $this->usersByRole['administrator'];
         $procurement = $this->createProcurement();
 
         $request = StoreVoucherRequest::createFrom(
@@ -158,7 +163,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
 
     private function createProcurement(): Procurement
     {
-        $user = User::role('Endorser')->first();
+        $user = $this->usersByRole['standard'];
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
 

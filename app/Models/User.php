@@ -2,19 +2,20 @@
 
 namespace App\Models;
 
+use App\Enums\SsoRole;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasFactory, HasRoles, Notifiable;
+    use HasFactory, Notifiable;
 
-    protected $guard_name = 'web';
+    // Set only by current SSO authorization. Never hydrate authority from saved metadata.
+    private ?SsoRole $currentSsoRole = null;
 
     /**
      * The attributes that are mass assignable.
@@ -69,8 +70,25 @@ class User extends Authenticatable
 
     public function canProcessTransactions(): bool
     {
-        return $this->is_active && $this->hasAnyRole(['Endorser', 'Administrator'])
+        return $this->is_active && $this->currentSsoRole?->canProcess()
             && $this->office?->is_active && $this->office?->sso_id !== null;
+    }
+
+    public function canAdminister(): bool
+    {
+        return $this->is_active && $this->currentSsoRole?->canAdminister();
+    }
+
+    public function currentSsoRole(): ?SsoRole
+    {
+        return $this->currentSsoRole;
+    }
+
+    public function setCurrentSsoRole(?SsoRole $role): static
+    {
+        $this->currentSsoRole = $role;
+
+        return $this;
     }
 
     public function procurements()

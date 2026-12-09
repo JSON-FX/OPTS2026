@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\FundType;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -14,7 +15,6 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Workflow;
 use App\Models\WorkflowStep;
-use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -53,13 +53,11 @@ class WorkflowAssignmentTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(RoleSeeder::class);
-
         $this->office = Office::factory()->create(['is_active' => true]);
         $office2 = Office::factory()->create(['is_active' => true]);
 
         $this->endorser = User::factory()->create(['office_id' => $this->office->id]);
-        $this->endorser->assignRole('Endorser');
+        $this->endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $this->fundType = FundType::factory()->create(['abbreviation' => 'GAA']);
         $this->supplier = Supplier::factory()->create([
@@ -200,7 +198,8 @@ class WorkflowAssignmentTest extends TestCase
 
         $response = $this->actingAs($this->endorser)
             ->post(route('procurements.vouchers.store', $this->procurement), [
-                'reference_number' => 'VCH-2026-000001',
+                'ref_year' => '2026',
+                'ref_month' => '02',
                 'payee' => 'Test Payee',
             ]);
 

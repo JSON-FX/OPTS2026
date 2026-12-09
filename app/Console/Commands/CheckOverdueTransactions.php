@@ -26,13 +26,13 @@ class CheckOverdueTransactions extends Command
                 $query->whereNull('last_overdue_notified_at')
                     ->orWhere('last_overdue_notified_at', '<=', now()->subHours(24));
             })
-            ->with(['currentStep.office', 'workflow.steps'])
+            ->with(['currentStep.office', 'currentStep.substeps', 'currentSubstep', 'currentOffice', 'workflow.steps'])
             ->get();
 
         $notifiedCount = 0;
 
         foreach ($transactions as $transaction) {
-            $delayDays = $etaService->getDelayDays($transaction);
+            $delayDays = $etaService->getActiveDelayDays($transaction);
 
             if ($delayDays <= 0) {
                 continue;

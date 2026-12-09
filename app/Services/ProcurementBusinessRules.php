@@ -23,7 +23,8 @@ class ProcurementBusinessRules
      */
     public function canCreatePO(Procurement $procurement): bool
     {
-        return $procurement->purchaseRequest()->exists()
+        return $procurement->epa_status !== 'held'
+            && $procurement->purchaseRequest()->exists()
             && ! $procurement->purchaseOrder()->exists();
     }
 
@@ -33,7 +34,8 @@ class ProcurementBusinessRules
      */
     public function canCreateVCH(Procurement $procurement): bool
     {
-        return $procurement->purchaseOrder()->exists()
+        return $procurement->epa_status !== 'held'
+            && $procurement->purchaseOrder()->exists()
             && ! $procurement->voucher()->exists();
     }
 
@@ -43,7 +45,7 @@ class ProcurementBusinessRules
      */
     public function canDeletePR(Procurement $procurement): bool
     {
-        return ! $procurement->purchaseOrder()->exists();
+        return $procurement->epa_status !== 'held' && ! $procurement->purchaseOrder()->exists();
     }
 
     /**

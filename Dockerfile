@@ -14,6 +14,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
 COPY . .
+COPY --from=composer /app/vendor/tightenco/ziggy ./vendor/tightenco/ziggy
 # Vite bakes VITE_* env vars into the JS bundle at build time
 ARG VITE_REVERB_APP_KEY
 ARG VITE_REVERB_HOST

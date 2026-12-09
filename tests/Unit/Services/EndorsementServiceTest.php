@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Enums\SsoRole;
 use App\Models\ActionTaken;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -30,7 +31,6 @@ class EndorsementServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
         $this->service = app(EndorsementService::class);
     }
 
@@ -64,7 +64,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office1->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -103,7 +103,7 @@ class EndorsementServiceTest extends TestCase
         $setup = $this->createTestSetup();
 
         $viewer = User::factory()->create(['office_id' => $setup['office1']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $result = $this->service->canEndorse($setup['transaction'], $viewer);
 
@@ -116,7 +116,7 @@ class EndorsementServiceTest extends TestCase
 
         $otherOffice = Office::factory()->create(['is_active' => true]);
         $otherUser = User::factory()->create(['office_id' => $otherOffice->id]);
-        $otherUser->assignRole('Endorser');
+        $otherUser->setCurrentSsoRole(SsoRole::Standard);
 
         $result = $this->service->canEndorse($setup['transaction'], $otherUser);
 
@@ -158,7 +158,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -181,7 +181,7 @@ class EndorsementServiceTest extends TestCase
         $setup = $this->createTestSetup();
 
         $admin = User::factory()->create(['office_id' => $setup['office1']->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $result = $this->service->canEndorse($setup['transaction'], $admin);
 
@@ -200,6 +200,7 @@ class EndorsementServiceTest extends TestCase
             $setup['user'],
             $actionTaken->id,
             $setup['office2']->id,
+            $setup['transaction']->reference_number,
             'Test notes'
         );
 
@@ -224,7 +225,8 @@ class EndorsementServiceTest extends TestCase
             $setup['transaction'],
             $setup['user'],
             $actionTaken->id,
-            $setup['office2']->id
+            $setup['office2']->id,
+            $setup['transaction']->reference_number
         );
 
         $setup['transaction']->refresh();
@@ -244,7 +246,8 @@ class EndorsementServiceTest extends TestCase
             $setup['transaction'],
             $setup['user'],
             $actionTaken->id,
-            $setup['office2']->id // This is the expected next office
+            $setup['office2']->id,
+            $setup['transaction']->reference_number
         );
 
         $this->assertFalse($action->is_out_of_workflow);
@@ -261,7 +264,8 @@ class EndorsementServiceTest extends TestCase
             $setup['transaction'],
             $setup['user'],
             $actionTaken->id,
-            $unexpectedOffice->id
+            $unexpectedOffice->id,
+            $setup['transaction']->reference_number
         );
 
         $this->assertTrue($action->is_out_of_workflow);
@@ -276,7 +280,8 @@ class EndorsementServiceTest extends TestCase
             $setup['transaction'],
             $setup['user'],
             $actionTaken->id,
-            $setup['office2']->id
+            $setup['office2']->id,
+            $setup['transaction']->reference_number
         );
 
         $this->assertEquals($setup['step1']->id, $action->workflow_step_id);
@@ -338,7 +343,7 @@ class EndorsementServiceTest extends TestCase
         $setup = $this->createTestSetup();
 
         $viewer = User::factory()->create(['office_id' => $setup['office1']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $reason = $this->service->getCannotEndorseReason($setup['transaction'], $viewer);
 
@@ -351,7 +356,7 @@ class EndorsementServiceTest extends TestCase
 
         $otherOffice = Office::factory()->create(['is_active' => true]);
         $otherUser = User::factory()->create(['office_id' => $otherOffice->id]);
-        $otherUser->assignRole('Endorser');
+        $otherUser->setCurrentSsoRole(SsoRole::Standard);
 
         $reason = $this->service->getCannotEndorseReason($setup['transaction'], $otherUser);
 
@@ -394,7 +399,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $receiver = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
         $result = $this->service->canReceive($setup['transaction'], $receiver);
 
@@ -411,7 +416,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $viewer = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $result = $this->service->canReceive($setup['transaction'], $viewer);
 
@@ -454,7 +459,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $receiver = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
         $result = $this->service->canReceive($setup['transaction'], $receiver);
 
@@ -471,7 +476,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $admin = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $result = $this->service->canReceive($setup['transaction'], $admin);
 
@@ -503,9 +508,14 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $receiver = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
-        $action = $this->service->receive($setup['transaction'], $receiver, 'Test receive');
+        $action = $this->service->receive(
+            $setup['transaction'],
+            $receiver,
+            $setup['transaction']->reference_number,
+            'Test receive'
+        );
 
         $this->assertInstanceOf(TransactionAction::class, $action);
         $this->assertEquals(TransactionAction::TYPE_RECEIVE, $action->action_type);
@@ -539,9 +549,13 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $receiver = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
-        $this->service->receive($setup['transaction'], $receiver);
+        $this->service->receive(
+            $setup['transaction'],
+            $receiver,
+            $setup['transaction']->reference_number
+        );
 
         $setup['transaction']->refresh();
 
@@ -576,11 +590,12 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $receiver = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
         $results = $this->service->receiveBulk(
             [$setup['transaction']->id, 99999],
-            $receiver
+            $receiver,
+            [$setup['transaction']->id => $setup['transaction']->reference_number]
         );
 
         $this->assertCount(1, $results['success']);
@@ -601,7 +616,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $receiver = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
         $reason = $this->service->getCannotReceiveReason($setup['transaction'], $receiver);
 
@@ -613,7 +628,7 @@ class EndorsementServiceTest extends TestCase
         $setup = $this->createTestSetup();
 
         $viewer = User::factory()->create(['office_id' => $setup['office1']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $reason = $this->service->getCannotReceiveReason($setup['transaction'], $viewer);
 
@@ -661,7 +676,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $result = $this->service->canComplete($setup['transaction'], $user);
 
@@ -692,7 +707,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $viewer = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $result = $this->service->canComplete($setup['transaction'], $viewer);
 
@@ -714,7 +729,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $result = $this->service->canComplete($setup['transaction'], $user);
 
@@ -736,7 +751,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $result = $this->service->canComplete($setup['transaction'], $user);
 
@@ -759,7 +774,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
 
@@ -783,7 +798,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
 
@@ -811,7 +826,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
 
@@ -847,7 +862,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create();
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $this->service->checkAndUpdateProcurementStatus($prTransaction, $user);
 
@@ -877,7 +892,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create();
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $this->service->checkAndUpdateProcurementStatus($vchTransaction, $user);
 
@@ -901,7 +916,7 @@ class EndorsementServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $reason = $this->service->getCannotCompleteReason($setup['transaction'], $user);
 
@@ -923,7 +938,7 @@ class EndorsementServiceTest extends TestCase
         $setup = $this->createTestSetup();
 
         $viewer = User::factory()->create(['office_id' => $setup['office1']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $reason = $this->service->getCannotCompleteReason($setup['transaction'], $viewer);
 

@@ -2,30 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\Particular;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class ParticularControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        // Seed roles
-        Role::create(['name' => 'Viewer', 'guard_name' => 'web']);
-        Role::create(['name' => 'Endorser', 'guard_name' => 'web']);
-        Role::create(['name' => 'Administrator', 'guard_name' => 'web']);
-    }
-
     public function test_administrator_can_access_particular_management(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->get('/admin/repositories/particulars');
 
@@ -35,7 +25,7 @@ class ParticularControllerTest extends TestCase
     public function test_viewer_cannot_access_particular_management(): void
     {
         $viewer = User::factory()->create();
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)->get('/admin/repositories/particulars');
 
@@ -45,7 +35,7 @@ class ParticularControllerTest extends TestCase
     public function test_endorser_cannot_access_particular_management(): void
     {
         $endorser = User::factory()->create();
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)->get('/admin/repositories/particulars');
 
@@ -55,7 +45,7 @@ class ParticularControllerTest extends TestCase
     public function test_can_create_particular_with_valid_data(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->post('/admin/repositories/particulars', [
             'description' => 'Test Particular Description',
@@ -71,7 +61,7 @@ class ParticularControllerTest extends TestCase
     public function test_cannot_create_particular_with_duplicate_description(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         Particular::create([
             'description' => 'Existing Particular',
@@ -89,7 +79,7 @@ class ParticularControllerTest extends TestCase
     public function test_can_update_particular(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $particular = Particular::create([
             'description' => 'Original Particular',
@@ -112,7 +102,7 @@ class ParticularControllerTest extends TestCase
     public function test_can_delete_particular(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $particular = Particular::create([
             'description' => 'Test Particular',
@@ -130,7 +120,7 @@ class ParticularControllerTest extends TestCase
     public function test_particular_list_includes_pagination(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         // Create 55 particulars to test pagination (limit is 50 per page)
         for ($i = 1; $i <= 55; $i++) {
@@ -152,7 +142,7 @@ class ParticularControllerTest extends TestCase
     public function test_soft_deleted_particulars_not_shown_in_list(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $activeParticular = Particular::create([
             'description' => 'Active Particular',
@@ -177,7 +167,7 @@ class ParticularControllerTest extends TestCase
     public function test_description_field_accepts_up_to_500_characters(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $longDescription = str_repeat('A', 500);
 

@@ -15,7 +15,7 @@ class CancelTransactionRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->hasRole('Administrator');
+        return $this->user()->canAdminister();
     }
 
     /**

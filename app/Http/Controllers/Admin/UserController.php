@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\SsoRole;
 use App\Exceptions\SSOUnavailableException;
 use App\Http\Controllers\Controller;
 use App\Services\SSOService;
@@ -34,7 +35,7 @@ class UserController extends Controller
                 'uuid', 'full_name', 'initials', 'role', 'office_id', 'office_name',
                 'office_abbreviation', 'position_id', 'position_title',
             ]),
-            'opts_role' => $sso->mapSsoRoleToOptsRole($user['role']),
+            'access_label' => SsoRole::from($user['role'])->accessLabel(),
         ])->all();
 
         $response = Inertia::render('Admin/Users/Index', [

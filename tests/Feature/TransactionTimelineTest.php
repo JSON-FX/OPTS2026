@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\Office;
 use App\Models\Procurement;
 use App\Models\PurchaseOrder;
@@ -27,12 +28,6 @@ use Tests\TestCase;
 class TransactionTimelineTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
 
     /**
      * Create a full workflow scenario with transaction at step 2 of 3.
@@ -73,7 +68,7 @@ class TransactionTimelineTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office2->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -430,5 +425,15 @@ class TransactionTimelineTest extends TestCase
         $this->assertEquals(2, $timeline['completed_steps']);
         $this->assertEquals(4, $timeline['total_steps']);
         $this->assertEquals(50, $timeline['progress_percentage']);
+    }
+
+    public function test_action_history_timestamps_keep_utc_offset_for_browser_sorting(): void
+    {
+        $created = \Carbon\Carbon::create(2026, 10, 14, 13, 22, 0, 'UTC');
+        $action = TransactionAction::factory()->create(['created_at' => $created]);
+
+        $history = app(TimelineService::class)->getActionHistory($action->transaction);
+
+        $this->assertSame('2026-10-14T13:22:00.000000Z', $history[0]['created_at']);
     }
 }

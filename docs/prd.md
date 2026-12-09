@@ -57,7 +57,7 @@ Based on LGU procurement office observations and requirements:
 
 **FR3:** The system shall support exactly one PR, one PO, and one VCH per Procurement in MVP scope.
 
-**FR4:** The system shall generate unique reference numbers: PR as `PR-{FUND_ABBR}-{YYYY}-{MM}-{SEQ}`, PO as `PO-{YYYY}-{MM}-{SEQ}`, and VCH as free-text admin-defined format.
+**FR4:** The system shall generate unique reference numbers: PR as `PR-{FUND_ABBR}-{REQUESTING_OFFICE_ABBR}-{YYYY}-{MM}-{SEQ}`, PO as `PO-{REQUESTING_OFFICE_ABBR}-{YYYY}-{MM}-{SEQ}`, and vouchers as `VCH-{REQUESTING_OFFICE_ABBR}-{YYYY}-{MM}-{SEQ}`. Continuation purchase orders use the `CONT-PO` prefix.
 
 **FR5:** The system shall support continuation reference numbers prefixed with `(Continuation)-` for carry-over transactions from previous years, storing `is_continuation` flag and `continuation_from_year`.
 

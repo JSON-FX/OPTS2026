@@ -26,14 +26,15 @@ class EtaCalculationService
             return null;
         }
 
-        if (! $transaction->received_at || ! $transaction->currentStep) {
+        $start = $transaction->parent_started_at ?? $transaction->received_at;
+        if (! $start || ! $transaction->currentStep) {
             return null;
         }
 
         $expectedDays = $transaction->currentStep->expected_days;
 
         return $this->addBusinessDays(
-            Carbon::parse($transaction->received_at),
+            Carbon::parse($start),
             $expectedDays
         );
     }
@@ -53,6 +54,12 @@ class EtaCalculationService
 
         if (! $workflow) {
             return null;
+        }
+
+        if ($transaction->parent_started_at && $transaction->currentStep) {
+            $remainingDays = $workflow->steps->where('step_order', '>', $currentStepOrder)->sum('expected_days');
+
+            return $this->addBusinessDays($this->getCurrentStepEta($transaction), $remainingDays);
         }
 
         $remainingSteps = $workflow->steps()
@@ -94,6 +101,30 @@ class EtaCalculationService
         return $this->businessDaysBetween($eta, now());
     }
 
+    public function getCurrentSubstepEta(Transaction $transaction): ?Carbon
+    {
+        if (in_array($transaction->status, ['Completed', 'Cancelled'], true)
+            || ! $transaction->parent_started_at || ! $transaction->currentSubstep) {
+            return null;
+        }
+        $days = $transaction->currentStep->substeps
+            ->where('step_order', '<=', $transaction->currentSubstep->step_order)->sum('expected_days');
+
+        return $this->addBusinessDays($transaction->parent_started_at, $days);
+    }
+
+    public function getSubstepDelayDays(Transaction $transaction): int
+    {
+        $eta = $this->getCurrentSubstepEta($transaction);
+
+        return $eta && now()->gt($eta) ? $this->businessDaysBetween($eta, now()) : 0;
+    }
+
+    public function getActiveDelayDays(Transaction $transaction): int
+    {
+        return $transaction->current_substep_id ? $this->getSubstepDelayDays($transaction) : $this->getDelayDays($transaction);
+    }
+
     /**
      * Determine if transaction is stagnant.
      * Stagnant when delayed OR no movement for idle threshold days.
@@ -104,7 +135,7 @@ class EtaCalculationService
             return false;
         }
 
-        if ($this->getDelayDays($transaction) > 0) {
+        if ($this->getActiveDelayDays($transaction) > 0) {
             return true;
         }
 
@@ -126,12 +157,16 @@ class EtaCalculationService
      */
     public function getDelaySeverity(Transaction $transaction): string
     {
-        if ($transaction->status === 'Completed' || $transaction->status === 'Cancelled') {
-            return 'on_track';
-        }
+        return $this->delaySeverity($this->getDelayDays($transaction));
+    }
 
-        $delayDays = $this->getDelayDays($transaction);
+    public function getActiveDelaySeverity(Transaction $transaction): string
+    {
+        return $this->delaySeverity($this->getActiveDelayDays($transaction));
+    }
 
+    private function delaySeverity(int $delayDays): string
+    {
         return match (true) {
             $delayDays === 0 => 'on_track',
             $delayDays <= 2 => 'warning',

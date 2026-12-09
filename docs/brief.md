@@ -125,16 +125,16 @@ Endorsement Rules
 
 ## 7) Reference Numbering
 
-PR: PR-{FUND_ABBR}-{YYYY}-{MM}-{SEQ} → e.g., PR-GF-2025-01-001
-PO: PO-{YYYY}-{MM}-{SEQ} → e.g., PO-2025-01-001
-VCH: free text (admin‑defined yearly patterns allowed)
+PR: PR-{FUND_ABBR}-{REQUESTING_OFFICE_ABBR}-{YYYY}-{MM}-{SEQ} → e.g., PR-GF-MBO-2025-01-001
+PO: PO-{REQUESTING_OFFICE_ABBR}-{YYYY}-{MM}-{SEQ} → e.g., PO-MBO-2025-01-001
+VCH: VCH-{REQUESTING_OFFICE_ABBR}-{YYYY}-{MM}-{SEQ} → e.g., VCH-MBO-2025-01-001
 
 Continuation Cases
-    •    Prefix with (Continuation)- for carry‑overs (e.g., (Continuation)-PR-GF-2024-01-1095).
+    •    New continuation PRs use the same number format as other PRs. The continuation flag identifies carry-overs. Continuation purchase orders start with CONT-PO.
     •    Store flags: is_continuation: boolean, continuation_from_year: YYYY.
-    •    Sequence uniqueness: {category, fund (for PR), year, month, is_continuation}.
+    •    OPTS allocates the PR sequence once per year across funds, offices and both applications.
 
-Open Decision: Reset sequence monthly (implied by {MM}) vs annually. Default: monthly; configurable per category.
+The month is part of the displayed reference. The PR sequence resets annually.
 
 ⸻
 
@@ -213,7 +213,7 @@ Consider polymorphic Transaction with child tables: PRDetails, PODetails, VCHDet
 
 ## 12) Validation & Constraints (examples)
     •    Procurement: End User, Particular, Purpose, ABC, Date of Entry are required.
-    •    PR requires Fund Type to compute reference number.
+    •    PR requires fund type and requesting office abbreviations to compute the reference number.
     •    Reference numbers are immutable after assignment; collisions prevented by DB unique indexes.
     •    PO requires Supplier (address auto‑fills from Supplier repository).
     •    VCH requires Payee (from Supplier repository).
@@ -284,7 +284,7 @@ GET    /exports?format=csv|json&from=&to=&filters=...
   "id": "uuid",
   "procurement_id": "uuid",
   "date_of_entry": "2025-01-20",
-  "reference_no": "PR-GF-2025-01-001",
+  "reference_no": "PR-GF-MBO-2025-01-001",
   "fund_type_id": "uuid",
   "creator_user_id": "uuid",
   "workflow_id": "uuid",
@@ -370,18 +370,18 @@ GET    /exports?format=csv|json&from=&to=&filters=...
 ⸻
 
 ## 15) Reference Number Generation (illustrative SQL/pseudocode)
-    •    PR unique key: (category='PR', fund_type_id, year, month, is_continuation, seq)
-    •    PO unique key: (category='PO', year, month, is_continuation, seq)
+    •    PR sequence key: (category='PR', year)
+    •    PO sequence key: (category='PO', year)
 
 **Pseudo**
 
 ```sql
 BEGIN TX
   SELECT seq FROM sequences
-   WHERE category='PR' AND fund_type_id=? AND year=? AND month=? AND is_continuation=?
+   WHERE category='PR' AND year=?
    FOR UPDATE;
   IF not exists THEN INSERT seq=1 ... ELSE seq=seq+1 UPDATE ...
-  Format: PR-{FUND}-{YYYY}-{MM}-{seq:03}
+  Format: PR-{FUND}-{REQUESTING_OFFICE}-{YYYY}-{MM}-{seq:03}
 COMMIT
 ```
 

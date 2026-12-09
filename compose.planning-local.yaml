@@ -1,0 +1,6 @@
+# Local-only integration overlay. Keep the preserved base image for rollback.
+services:
+  opts:
+    image: opts2026:planning-local
+    build:
+      dockerfile: docker/planning-local.Dockerfile

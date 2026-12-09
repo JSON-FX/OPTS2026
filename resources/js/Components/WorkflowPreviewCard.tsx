@@ -1,3 +1,4 @@
+import SubworkflowDetails from '@/Components/SubworkflowDetails';
 import { useState } from 'react';
 
 interface WorkflowStep {
@@ -6,6 +7,7 @@ interface WorkflowStep {
     office_abbreviation: string;
     expected_days: number;
     is_final_step: boolean;
+    substeps?: import('@/types/models').WorkflowSubstep[];
 }
 
 export interface WorkflowPreview {
@@ -75,6 +77,7 @@ export default function WorkflowPreviewCard({ preview }: Props) {
                                     <td className="py-1">{step.step_order}</td>
                                     <td className="py-1">
                                         {step.office_name}
+                                        <SubworkflowDetails substeps={step.substeps} />
                                         {step.is_final_step && (
                                             <span className="ml-1 text-[10px] bg-blue-200 px-1 rounded">Final</span>
                                         )}

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\SsoRole;
 use App\Exceptions\SSOUnavailableException;
 use App\Models\Office;
 use App\Models\User;
@@ -56,11 +57,9 @@ class SSOIdentityService
                 'is_active' => true,
                 'password' => null,
             ])->save();
-            $user->syncRoles([$this->sso->mapSsoRoleToOptsRole($role)]);
             $user->unsetRelation('office');
-            $user->unsetRelation('roles');
 
-            return $user;
+            return $user->setCurrentSsoRole(SsoRole::from($role));
         });
     }
 

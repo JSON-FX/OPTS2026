@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\ActionTaken;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -24,12 +25,6 @@ use Tests\TestCase;
 class TransactionCompleteTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
 
     /**
      * Create a transaction at the final workflow step ready for completion.
@@ -61,7 +56,7 @@ class TransactionCompleteTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office2->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create(['status' => 'In Progress']);
         $transaction = Transaction::factory()->create([
@@ -122,7 +117,7 @@ class TransactionCompleteTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -241,7 +236,7 @@ class TransactionCompleteTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
 
         $this->actingAs($user)
@@ -304,7 +299,7 @@ class TransactionCompleteTest extends TestCase
         $setup = $this->createCompletableTransaction();
 
         $viewer = User::factory()->create(['office_id' => $setup['office']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)
             ->post(route('transactions.complete.store', $setup['transaction']), [
@@ -319,7 +314,7 @@ class TransactionCompleteTest extends TestCase
         $setup = $this->createCompletableTransaction();
 
         $admin = User::factory()->create(['office_id' => $setup['office']->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)
             ->post(route('transactions.complete.store', $setup['transaction']), [
@@ -336,7 +331,7 @@ class TransactionCompleteTest extends TestCase
 
         $otherOffice = Office::factory()->create(['is_active' => true]);
         $otherUser = User::factory()->create(['office_id' => $otherOffice->id]);
-        $otherUser->assignRole('Endorser');
+        $otherUser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($otherUser)
             ->post(route('transactions.complete.store', $setup['transaction']), [
@@ -445,7 +440,7 @@ class TransactionCompleteTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
 
         $response = $this->actingAs($user)

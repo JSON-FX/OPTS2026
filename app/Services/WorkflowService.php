@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Transaction;
-use App\Models\TransactionAction;
 use App\Models\Workflow;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class WorkflowService
 {
@@ -24,16 +24,17 @@ class WorkflowService
 
             $stepCount = count($stepsData);
             foreach ($stepsData as $index => $stepData) {
-                $workflow->steps()->create([
+                $step = $workflow->steps()->create([
                     'office_id' => $stepData['office_id'],
                     'expected_days' => $stepData['expected_days'],
                     'step_order' => $index + 1,
                     'is_final_step' => $index === $stepCount - 1,
                     'action_taken_id' => $stepData['action_taken_id'] ?? null,
                 ]);
+                $this->saveSubsteps($step, $stepData['substeps'] ?? []);
             }
 
-            return $workflow->load('steps.office');
+            return $workflow->load('steps.office', 'steps.substeps.office');
         });
     }
 
@@ -50,6 +51,24 @@ class WorkflowService
     public function updateWithSteps(Workflow $workflow, array $workflowData, array $stepsData): Workflow
     {
         return DB::transaction(function () use ($workflow, $workflowData, $stepsData) {
+            $workflow = Workflow::whereKey($workflow->id)->lockForUpdate()->firstOrFail();
+            if ($this->hasTransactions($workflow)) {
+                if (($workflowData['category'] ?? $workflow->category) !== $workflow->category) {
+                    throw ValidationException::withMessages(['category' => 'Create a new workflow to change a route already used by documents.']);
+                }
+                $existing = $workflow->steps()->with('substeps')->get()->map(fn ($step) => [
+                    'office_id' => $step->office_id,
+                    'expected_days' => $step->expected_days,
+                    'action_taken_id' => $step->action_taken_id,
+                    'substeps' => $step->substeps->toArray(),
+                ])->all();
+                if ($this->routeSignature($existing) !== $this->routeSignature($stepsData)) {
+                    throw ValidationException::withMessages(['steps' => 'Create a new workflow to change a route already used by documents.']);
+                }
+                $workflow->update($workflowData);
+
+                return $workflow->load('steps.office', 'steps.substeps.office');
+            }
             $workflow->update($workflowData);
 
             $stepCount = count($stepsData);
@@ -78,16 +97,18 @@ class WorkflowService
                         'is_final_step' => $index === $stepCount - 1,
                         'action_taken_id' => $stepData['action_taken_id'] ?? null,
                     ]);
+                    $this->saveSubsteps($existing, $stepData['substeps'] ?? []);
                     $usedExistingIds[] = $existing->id;
                 } else {
                     // New step (workflow grew)
-                    $workflow->steps()->create([
+                    $newStep = $workflow->steps()->create([
                         'office_id' => $stepData['office_id'],
                         'expected_days' => $stepData['expected_days'],
                         'step_order' => $position,
                         'is_final_step' => $index === $stepCount - 1,
                         'action_taken_id' => $stepData['action_taken_id'] ?? null,
                     ]);
+                    $this->saveSubsteps($newStep, $stepData['substeps'] ?? []);
                 }
             }
 
@@ -97,32 +118,38 @@ class WorkflowService
             );
 
             foreach ($stepsToRemove as $step) {
-                $this->removeOrphanStep($step);
+                $step->delete();
             }
 
-            return $workflow->load('steps.office');
+            return $workflow->load('steps.office', 'steps.substeps.office');
         });
     }
 
-    /**
-     * Remove a workflow step that is no longer in the workflow.
-     *
-     * Nullifies historical transaction_actions references, nullifies
-     * current_step_id for completed/cancelled transactions, and deletes
-     * the step. Active transactions should have been caught by validation.
-     */
-    private function removeOrphanStep(\App\Models\WorkflowStep $step): void
+    private function saveSubsteps(\App\Models\WorkflowStep $step, array $substeps): void
     {
-        // Nullify historical action references (audit trail keeps the action but loses step link)
-        TransactionAction::where('workflow_step_id', $step->id)
-            ->update(['workflow_step_id' => null]);
+        $step->substeps()->delete();
+        foreach ($substeps as $index => $substep) {
+            $step->substeps()->create([
+                'office_id' => $substep['office_id'],
+                'expected_days' => $substep['expected_days'],
+                'action_taken_id' => $substep['action_taken_id'] ?? null,
+                'step_order' => $index + 1,
+            ]);
+        }
+    }
 
-        // Nullify current_step_id for completed/cancelled transactions
-        Transaction::where('current_step_id', $step->id)
-            ->whereIn('status', ['Completed', 'Cancelled'])
-            ->update(['current_step_id' => null]);
+    private function routeSignature(array $steps): array
+    {
+        return array_map(fn ($step) => [
+            (int) $step['office_id'], (int) $step['expected_days'],
+            isset($step['action_taken_id']) ? (int) $step['action_taken_id'] : null,
+            $this->routeSignature($step['substeps'] ?? []),
+        ], $steps);
+    }
 
-        $step->delete();
+    public function hasTransactions(Workflow $workflow): bool
+    {
+        return Transaction::withTrashed()->where('workflow_id', $workflow->id)->exists();
     }
 
     /**
@@ -149,7 +176,7 @@ class WorkflowService
      */
     public function canDelete(Workflow $workflow): bool
     {
-        return ! Transaction::where('workflow_id', $workflow->id)->exists();
+        return ! $this->hasTransactions($workflow);
     }
 
     /**

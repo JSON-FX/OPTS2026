@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Enums\SsoRole;
 use App\Models\Office;
 use App\Models\Particular;
 use App\Models\Procurement;
@@ -22,11 +23,13 @@ class ProcurementBusinessRulesTest extends TestCase
 
     private ProcurementBusinessRules $businessRules;
 
+    private User $endorser;
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-        User::factory()->create(['office_id' => Office::factory()->create()->id])->assignRole('Endorser');
+        $this->endorser = User::factory()->create(['office_id' => Office::factory()->create()->id])
+            ->setCurrentSsoRole(SsoRole::Standard);
         $this->businessRules = app(ProcurementBusinessRules::class);
     }
 
@@ -223,7 +226,7 @@ class ProcurementBusinessRulesTest extends TestCase
 
     private function createProcurement(): Procurement
     {
-        $user = User::role('Endorser')->first();
+        $user = $this->endorser;
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
 

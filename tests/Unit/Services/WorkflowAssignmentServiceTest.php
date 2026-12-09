@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Enums\SsoRole;
 use App\Exceptions\NoActiveWorkflowException;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -29,7 +30,6 @@ class WorkflowAssignmentServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
         $this->service = app(WorkflowAssignmentService::class);
     }
 
@@ -65,7 +65,7 @@ class WorkflowAssignmentServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office1->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -225,7 +225,7 @@ class WorkflowAssignmentServiceTest extends TestCase
         ]);
 
         $user = User::factory()->create();
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $this->expectException(NoActiveWorkflowException::class);
         $this->expectExceptionMessage('No active workflow found for category: PR');

@@ -29,10 +29,16 @@ class StoreWorkflowRequest extends FormRequest
             'category' => ['required', 'string', 'in:PR,PO,VCH'],
             'description' => ['nullable', 'string'],
             'is_active' => ['boolean'],
-            'steps' => ['required', 'array', 'min:2'],
+            'steps' => ['required', 'array', 'list', 'min:2'],
+            'steps.*' => ['array:office_id,expected_days,action_taken_id,substeps'],
             'steps.*.office_id' => ['required', 'integer', new \App\Rules\ActiveSsoOffice],
             'steps.*.expected_days' => ['required', 'integer', 'min:1'],
             'steps.*.action_taken_id' => ['nullable', 'integer', 'exists:action_taken,id'],
+            'steps.*.substeps' => ['sometimes', 'array', 'list'],
+            'steps.*.substeps.*' => ['array:office_id,expected_days,action_taken_id'],
+            'steps.*.substeps.*.office_id' => ['required', 'integer', new \App\Rules\ActiveSsoOffice],
+            'steps.*.substeps.*.expected_days' => ['required', 'integer', 'min:1'],
+            'steps.*.substeps.*.action_taken_id' => ['nullable', 'integer', 'exists:action_taken,id'],
         ];
     }
 
@@ -58,7 +64,21 @@ class StoreWorkflowRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-            // No additional validation needed — offices can appear multiple times in a workflow.
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+            foreach ($this->input('steps', []) as $index => $step) {
+                $substeps = $step['substeps'] ?? [];
+                if ($substeps === []) {
+                    continue;
+                }
+                if (array_sum(array_column($substeps, 'expected_days')) !== (int) $step['expected_days']) {
+                    $validator->errors()->add("steps.{$index}.substeps", 'Substep days must total exactly the main step’s expected days.');
+                }
+                if ((int) $substeps[0]['office_id'] !== (int) $step['office_id']) {
+                    $validator->errors()->add("steps.{$index}.substeps.0.office_id", 'The first substep must use the main step’s office.');
+                }
+            }
         });
     }
 }

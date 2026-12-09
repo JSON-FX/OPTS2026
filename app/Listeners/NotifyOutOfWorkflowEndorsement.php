@@ -19,7 +19,7 @@ class NotifyOutOfWorkflowEndorsement
         $transaction = $action->transaction;
 
         // Get expected office from the current workflow step's next step
-        $expectedOffice = $transaction->currentStep?->getNextStep()?->office;
+        $expectedOffice = app(\App\Services\EndorsementService::class)->getExpectedNextOffice($transaction);
 
         // Notify all administrators
         $admins = $this->identities->eligibleRecipients(['administrator', 'super_administrator']);

@@ -27,7 +27,7 @@ class UpdateVoucherRequest extends FormRequest
         $voucher = \App\Models\Voucher::findOrFail($voucherId);
 
         return [
-            'reference_number' => ['required', 'string', 'max:50', 'unique:transactions,reference_number,'.$voucher->transaction_id],
+            'reference_number' => ['sometimes', 'required', 'string', 'max:100', 'unique:transactions,reference_number,'.$voucher->transaction_id],
             'payee' => ['required', 'string', 'max:255'],
             'workflow_id' => ['nullable', 'integer', 'exists:workflows,id'],
         ];

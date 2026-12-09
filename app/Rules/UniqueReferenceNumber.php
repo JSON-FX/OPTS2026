@@ -24,7 +24,8 @@ class UniqueReferenceNumber implements DataAwareRule, ValidationRule
     public function __construct(
         private readonly ?int $excludeTransactionId = null,
         private readonly ?string $category = null,
-        private readonly ?string $fundTypeAbbreviation = null
+        private readonly ?string $fundTypeAbbreviation = null,
+        private readonly ?string $officeAbbreviation = null
     ) {}
 
     public function setData(array $data): static
@@ -56,28 +57,13 @@ class UniqueReferenceNumber implements DataAwareRule, ValidationRule
         // Build full reference number based on category
         $category = $this->category ?? $this->inferCategory();
 
-        if ($category === 'PR') {
-            $fundTypeAbbr = $this->fundTypeAbbreviation ?? $this->getFundTypeAbbreviation();
-            if (! $fundTypeAbbr) {
-                return; // Cannot validate without fund type
-            }
-            $fullReferenceNumber = $service->buildPRReferenceNumber(
-                $fundTypeAbbr,
-                $year,
-                $month,
-                $number,
-                $isContinuation
-            );
-        } elseif ($category === 'PO') {
-            $fullReferenceNumber = $service->buildPOReferenceNumber(
-                $year,
-                $month,
-                $number,
-                $isContinuation
-            );
-        } else {
-            return; // Unknown category
+        if (! in_array($category, ['PR', 'PO'], true) || ! $this->officeAbbreviation) {
+            return;
         }
+        $fund = $category === 'PR' ? $this->getFundTypeAbbreviation() : null;
+        $fullReferenceNumber = $service->buildDocumentReference(
+            $category, $this->officeAbbreviation, $year, $month, $number, $fund, (bool) $isContinuation
+        );
 
         // Check uniqueness
         $query = Transaction::where('reference_number', $fullReferenceNumber);

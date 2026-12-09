@@ -89,6 +89,8 @@ class TransactionAction extends Model
         'from_user_id',
         'to_user_id',
         'workflow_step_id',
+        'workflow_substep_id',
+        'parent_started_at',
         'is_out_of_workflow',
         'notes',
         'reason',
@@ -104,6 +106,7 @@ class TransactionAction extends Model
     {
         return [
             'is_out_of_workflow' => 'boolean',
+            'parent_started_at' => 'datetime',
             'created_at' => 'datetime',
         ];
     }
@@ -176,6 +179,11 @@ class TransactionAction extends Model
     public function workflowStep(): BelongsTo
     {
         return $this->belongsTo(WorkflowStep::class, 'workflow_step_id');
+    }
+
+    public function workflowSubstep(): BelongsTo
+    {
+        return $this->belongsTo(WorkflowSubstep::class);
     }
 
     /**

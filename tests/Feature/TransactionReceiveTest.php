@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\ActionTaken;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -24,12 +25,6 @@ use Tests\TestCase;
 class TransactionReceiveTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
 
     /**
      * Create a transaction that has been endorsed and is ready to receive.
@@ -69,10 +64,10 @@ class TransactionReceiveTest extends TestCase
         ]);
 
         $endorser = User::factory()->create(['office_id' => $office1->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $receiver = User::factory()->create(['office_id' => $office2->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -150,7 +145,7 @@ class TransactionReceiveTest extends TestCase
         $setup = $this->createReceivableTransaction();
 
         $viewer = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)
             ->get(route('transactions.pending'));
@@ -164,6 +159,7 @@ class TransactionReceiveTest extends TestCase
 
         $response = $this->actingAs($setup['receiver'])
             ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'notes' => 'Received and acknowledged',
             ]);
 
@@ -186,7 +182,9 @@ class TransactionReceiveTest extends TestCase
         $setup = $this->createReceivableTransaction();
 
         $this->actingAs($setup['receiver'])
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $setup['transaction']->refresh();
 
@@ -199,7 +197,9 @@ class TransactionReceiveTest extends TestCase
         $setup = $this->createReceivableTransaction();
 
         $this->actingAs($setup['receiver'])
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $setup['transaction']->refresh();
 
@@ -218,7 +218,9 @@ class TransactionReceiveTest extends TestCase
         ]);
 
         $response = $this->actingAs($setup['receiver'])
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $response->assertForbidden();
     }
@@ -229,10 +231,12 @@ class TransactionReceiveTest extends TestCase
 
         // User from a different office
         $wrongOfficeUser = User::factory()->create(['office_id' => $setup['office1']->id]);
-        $wrongOfficeUser->assignRole('Endorser');
+        $wrongOfficeUser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($wrongOfficeUser)
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $response->assertForbidden();
     }
@@ -269,6 +273,7 @@ class TransactionReceiveTest extends TestCase
         $response = $this->actingAs($setup['receiver'])
             ->post(route('transactions.receive.bulk'), [
                 'transaction_ids' => [$setup['transaction']->id, $transaction2->id],
+                'scanned_references' => [$setup['transaction']->id => $setup['transaction']->reference_number, $transaction2->id => $transaction2->reference_number],
             ]);
 
         $response->assertRedirect(route('transactions.pending'));
@@ -305,6 +310,7 @@ class TransactionReceiveTest extends TestCase
         $response = $this->actingAs($setup['receiver'])
             ->post(route('transactions.receive.bulk'), [
                 'transaction_ids' => [$setup['transaction']->id, $transaction2->id],
+                'scanned_references' => [$setup['transaction']->id => $setup['transaction']->reference_number, $transaction2->id => $transaction2->reference_number],
             ]);
 
         $response->assertRedirect(route('transactions.pending'));
@@ -326,10 +332,12 @@ class TransactionReceiveTest extends TestCase
         $setup = $this->createReceivableTransaction();
 
         $admin = User::factory()->create(['office_id' => $setup['office2']->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $response->assertRedirect(route('transactions.pending'));
 
@@ -345,7 +353,9 @@ class TransactionReceiveTest extends TestCase
         $setup = $this->createReceivableTransaction();
 
         $response = $this->actingAs($setup['receiver'])
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $response->assertRedirect();
 
@@ -361,7 +371,9 @@ class TransactionReceiveTest extends TestCase
         $setup = $this->createReceivableTransaction();
 
         $this->actingAs($setup['receiver'])
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $action = TransactionAction::where('transaction_id', $setup['transaction']->id)
             ->where('action_type', 'receive')
@@ -377,7 +389,9 @@ class TransactionReceiveTest extends TestCase
         $setup['transaction']->update(['status' => 'On Hold']);
 
         $response = $this->actingAs($setup['receiver'])
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $response->assertForbidden();
     }
@@ -432,7 +446,9 @@ class TransactionReceiveTest extends TestCase
             ->update(['is_out_of_workflow' => true]);
 
         $this->actingAs($setup['receiver'])
-            ->post(route('transactions.receive.store', $setup['transaction']));
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
+            ]);
 
         $setup['transaction']->refresh();
 

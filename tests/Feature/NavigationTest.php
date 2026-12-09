@@ -2,32 +2,22 @@
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\User;
 use App\Services\SSOOfficeService;
 use App\Services\SSOService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class NavigationTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        // Seed roles
-        Role::create(['name' => 'Viewer', 'guard_name' => 'web']);
-        Role::create(['name' => 'Endorser', 'guard_name' => 'web']);
-        Role::create(['name' => 'Administrator', 'guard_name' => 'web']);
-    }
-
     public function test_administrator_can_see_admin_menu(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->get('/dashboard');
 
@@ -38,7 +28,7 @@ class NavigationTest extends TestCase
     public function test_viewer_cannot_see_admin_menu(): void
     {
         $viewer = User::factory()->create();
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)->get('/dashboard');
 
@@ -49,7 +39,7 @@ class NavigationTest extends TestCase
     public function test_endorser_cannot_see_admin_menu(): void
     {
         $endorser = User::factory()->create();
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)->get('/dashboard');
 
@@ -60,7 +50,7 @@ class NavigationTest extends TestCase
     public function test_viewer_receives_403_on_admin_routes(): void
     {
         $viewer = User::factory()->create();
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)->get('/admin/users');
 
@@ -70,7 +60,7 @@ class NavigationTest extends TestCase
     public function test_endorser_receives_403_on_admin_routes(): void
     {
         $endorser = User::factory()->create();
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)->get('/admin/users');
 
@@ -80,7 +70,7 @@ class NavigationTest extends TestCase
     public function test_403_error_page_renders_for_unauthorized_access(): void
     {
         $viewer = User::factory()->create();
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         // Test that 403 is returned for unauthorized access
         $response = $this->actingAs($viewer)->get('/admin/users');
@@ -91,14 +81,16 @@ class NavigationTest extends TestCase
     public function test_user_profile_dropdown_shows_role_and_office(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->get('/dashboard');
 
         $response->assertStatus(200);
-        // User data with roles and office is loaded via Inertia middleware
+        // Current SSO role and capabilities are shared without local role assignments.
         $response->assertInertia(fn ($page) => $page
-            ->has('auth.user.roles')
+            ->where('auth.user.sso_role', 'administrator')
+            ->where('auth.user.can_administer', true)
+            ->missing('auth.user.roles')
             ->where('auth.user.name', $admin->name)
             ->where('auth.user.email', $admin->email)
         );
@@ -111,7 +103,7 @@ class NavigationTest extends TestCase
             'meta' => ['page' => 1, 'per_page' => 20, 'has_more' => false],
         ]);
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->get('/admin/users');
 
@@ -122,7 +114,7 @@ class NavigationTest extends TestCase
     {
         $this->mock(SSOOfficeService::class)->shouldReceive('refreshIfStale')->once();
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->get('/admin/repositories/offices');
         $response->assertStatus(200);
@@ -155,7 +147,7 @@ class NavigationTest extends TestCase
     public function test_legacy_import_endpoints_are_removed(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         foreach (['/admin/migration', '/admin/migration/1/progress', '/admin/migration/1/results'] as $path) {
             $this->actingAs($admin)->get($path)->assertNotFound();
@@ -169,7 +161,7 @@ class NavigationTest extends TestCase
     public function test_notification_bell_icon_visible_in_layout(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($user)->get('/dashboard');
 

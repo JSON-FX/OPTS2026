@@ -2,30 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class SupplierControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        // Seed roles
-        Role::create(['name' => 'Viewer', 'guard_name' => 'web']);
-        Role::create(['name' => 'Endorser', 'guard_name' => 'web']);
-        Role::create(['name' => 'Administrator', 'guard_name' => 'web']);
-    }
-
     public function test_administrator_can_access_supplier_management(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->get('/admin/repositories/suppliers');
 
@@ -35,7 +25,7 @@ class SupplierControllerTest extends TestCase
     public function test_viewer_cannot_access_supplier_management(): void
     {
         $viewer = User::factory()->create();
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)->get('/admin/repositories/suppliers');
 
@@ -45,7 +35,7 @@ class SupplierControllerTest extends TestCase
     public function test_endorser_cannot_access_supplier_management(): void
     {
         $endorser = User::factory()->create();
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)->get('/admin/repositories/suppliers');
 
@@ -55,7 +45,7 @@ class SupplierControllerTest extends TestCase
     public function test_can_create_supplier_with_valid_data(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->post('/admin/repositories/suppliers', [
             'name' => 'Test Supplier',
@@ -77,7 +67,7 @@ class SupplierControllerTest extends TestCase
     public function test_cannot_create_supplier_with_duplicate_name(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         Supplier::create([
             'name' => 'Existing Supplier',
@@ -97,7 +87,7 @@ class SupplierControllerTest extends TestCase
     public function test_can_update_supplier(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $supplier = Supplier::create([
             'name' => 'Original Supplier',
@@ -127,7 +117,7 @@ class SupplierControllerTest extends TestCase
     public function test_can_delete_supplier(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $supplier = Supplier::create([
             'name' => 'Test Supplier',
@@ -146,7 +136,7 @@ class SupplierControllerTest extends TestCase
     public function test_supplier_list_includes_pagination(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         // Create 55 suppliers to test pagination (limit is 50 per page)
         for ($i = 1; $i <= 55; $i++) {
@@ -169,7 +159,7 @@ class SupplierControllerTest extends TestCase
     public function test_soft_deleted_suppliers_not_shown_in_list(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $activeSupplier = Supplier::create([
             'name' => 'Active Supplier',
@@ -196,7 +186,7 @@ class SupplierControllerTest extends TestCase
     public function test_address_field_accepts_multiline_text(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $multilineAddress = "123 Main Street\nBuilding A, Floor 2\nSuite 200\nCity, State 12345";
 
@@ -216,7 +206,7 @@ class SupplierControllerTest extends TestCase
     public function test_contact_number_is_optional(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->post('/admin/repositories/suppliers', [
             'name' => 'Supplier Without Contact',

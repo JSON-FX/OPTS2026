@@ -88,6 +88,16 @@ class Workflow extends Model
         return $query->where('is_active', true);
     }
 
+    public function scopeWithAvailableOffices(Builder $query): Builder
+    {
+        $unavailableOffice = fn ($steps) => $steps->whereDoesntHave('office', fn ($offices) => $offices
+            ->where('is_active', true)->whereNotNull('sso_id'));
+
+        return $query->whereHas('steps')
+            ->whereDoesntHave('steps', $unavailableOffice)
+            ->whereDoesntHave('steps.substeps', $unavailableOffice);
+    }
+
     /**
      * Scope a query to filter by transaction category.
      *

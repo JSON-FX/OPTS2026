@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\FundType;
 use App\Models\Office;
 use App\Models\Particular;
@@ -16,28 +17,18 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Voucher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class ProcurementControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        Role::create(['name' => 'Viewer', 'guard_name' => 'web']);
-        Role::create(['name' => 'Endorser', 'guard_name' => 'web']);
-        Role::create(['name' => 'Administrator', 'guard_name' => 'web']);
-    }
-
     public function test_viewer_can_view_procurement_index(): void
     {
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
         $creator = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $creator->assignRole('Endorser');
+        $creator->setCurrentSsoRole(SsoRole::Standard);
 
         Procurement::factory()->create([
             'end_user_id' => $office->id,
@@ -46,7 +37,7 @@ class ProcurementControllerTest extends TestCase
         ]);
 
         $viewer = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)->get(route('procurements.index'));
 
@@ -60,7 +51,7 @@ class ProcurementControllerTest extends TestCase
     public function test_endorser_can_create_procurement(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -73,7 +64,7 @@ class ProcurementControllerTest extends TestCase
             'date_of_entry' => now()->format('Y-m-d'),
         ]);
 
-        $response->assertRedirect(route('procurements.index'));
+        $response->assertRedirect(route('procurements.show', Procurement::latest('id')->first()));
 
         $this->assertDatabaseHas('procurements', [
             'end_user_id' => $office->id,
@@ -86,7 +77,7 @@ class ProcurementControllerTest extends TestCase
     public function test_unchanged_historical_office_allows_procurement_edits(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
         $historical = Office::factory()->create(['is_active' => false, 'sso_id' => null]);
         $procurement = Procurement::factory()->create(['end_user_id' => $historical->id]);
         Transaction::factory()->create(['procurement_id' => $procurement->id]);
@@ -97,7 +88,7 @@ class ProcurementControllerTest extends TestCase
             'purpose' => 'Updated historical procurement',
             'abc_amount' => 1000,
             'date_of_entry' => now()->toDateString(),
-        ])->assertSessionHasNoErrors()->assertRedirect(route('procurements.index'));
+        ])->assertSessionHasNoErrors()->assertRedirect(route('procurements.show', $procurement));
 
         $this->assertSame('Updated historical procurement', $procurement->fresh()->purpose);
         $this->assertSame($historical->id, $procurement->fresh()->end_user_id);
@@ -106,7 +97,7 @@ class ProcurementControllerTest extends TestCase
     public function test_viewer_cannot_access_create_form(): void
     {
         $viewer = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)->get(route('procurements.create'));
 
@@ -116,7 +107,7 @@ class ProcurementControllerTest extends TestCase
     public function test_endorser_cannot_change_end_user_when_transactions_exist(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $officeA = Office::factory()->create();
         $officeB = Office::factory()->create();
@@ -144,7 +135,7 @@ class ProcurementControllerTest extends TestCase
             'date_of_entry' => now()->format('Y-m-d'),
         ]);
 
-        $response->assertRedirect(route('procurements.index'));
+        $response->assertRedirect(route('procurements.show', $procurement));
 
         $procurement->refresh();
         $this->assertEquals($officeA->id, $procurement->end_user_id);
@@ -154,7 +145,7 @@ class ProcurementControllerTest extends TestCase
     public function test_endorser_can_archive_procurement(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create([
             'created_by_user_id' => $endorser->id,
@@ -170,7 +161,7 @@ class ProcurementControllerTest extends TestCase
     public function test_procurement_show_page_displays_complete_information(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create([
             'created_by_user_id' => $endorser->id,
@@ -246,7 +237,7 @@ class ProcurementControllerTest extends TestCase
     public function test_procurement_show_displays_not_created_cards_when_transactions_missing(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create([
             'created_by_user_id' => $endorser->id,
@@ -270,7 +261,7 @@ class ProcurementControllerTest extends TestCase
     public function test_viewer_sees_read_only_procurement_detail(): void
     {
         $viewer = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $procurement = Procurement::factory()->create();
 
@@ -286,7 +277,7 @@ class ProcurementControllerTest extends TestCase
     public function test_endorser_can_see_action_buttons(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create([
             'created_by_user_id' => $endorser->id,

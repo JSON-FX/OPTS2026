@@ -2,27 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Exceptions\SSOUnavailableException;
 use App\Models\Office;
 use App\Models\User;
 use App\Services\SSOOfficeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class OfficeControllerTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        foreach (['Viewer', 'Endorser', 'Administrator'] as $role) {
-            Role::create(['name' => $role, 'guard_name' => 'web']);
-        }
-    }
 
     public function test_directory_refreshes_metadata_and_preserves_historical_mappings(): void
     {
@@ -32,7 +23,7 @@ class OfficeControllerTest extends TestCase
             $mapped->update(['name' => 'Updated SSO Office', 'abbreviation' => 'AA', 'sso_synced_at' => now()]);
         });
 
-        $this->actingAs($this->user('Administrator'))->get('/admin/repositories/offices')
+        $this->actingAs($this->user(SsoRole::Administrator))->get('/admin/repositories/offices')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/Repositories/Offices/Index')
@@ -56,7 +47,7 @@ class OfficeControllerTest extends TestCase
             'sso_id' => 1000 + $sequence->index,
         ])->create();
         $wanted = Office::factory()->create(['name' => 'Unique Directory Office', 'abbreviation' => 'UDIR', 'sso_id' => 2000]);
-        $this->actingAs($this->user('Administrator'));
+        $this->actingAs($this->user(SsoRole::Administrator));
 
         $this->get('/admin/repositories/offices')->assertInertia(fn (Assert $page) => $page
             ->has('offices.data', 50)->where('offices.total', 56));
@@ -70,7 +61,7 @@ class OfficeControllerTest extends TestCase
         $this->mock(SSOOfficeService::class)->shouldReceive('refreshIfStale')->once()
             ->andThrow(new SSOUnavailableException('Sensitive upstream failure'));
 
-        $this->actingAs($this->user('Administrator'))->get('/admin/repositories/offices')
+        $this->actingAs($this->user(SsoRole::Administrator))->get('/admin/repositories/offices')
             ->assertStatus(503)->assertDontSee('Stale Directory Office')->assertDontSee('Sensitive upstream failure');
     }
 
@@ -78,7 +69,7 @@ class OfficeControllerTest extends TestCase
     {
         $this->mock(SSOOfficeService::class)->shouldNotReceive('refreshIfStale');
 
-        foreach (['Viewer', 'Endorser'] as $role) {
+        foreach ([SsoRole::Guest, SsoRole::Standard] as $role) {
             $this->actingAs($this->user($role))->get('/admin/repositories/offices')->assertForbidden();
         }
     }
@@ -87,7 +78,7 @@ class OfficeControllerTest extends TestCase
     {
         $office = Office::factory()->create();
         $user = User::factory()->create(['office_id' => $office->id]);
-        $this->actingAs($this->user('Administrator'));
+        $this->actingAs($this->user(SsoRole::Administrator));
 
         $this->get('/admin/repositories/offices/create')->assertNotFound();
         $this->post('/admin/repositories/offices', ['name' => 'Unexpected office'])->assertStatus(405);
@@ -98,10 +89,10 @@ class OfficeControllerTest extends TestCase
         $this->assertEquals($office->id, $user->fresh()->office_id);
     }
 
-    private function user(string $role): User
+    private function user(SsoRole $role): User
     {
         $user = User::factory()->create();
-        $user->assignRole($role);
+        $user->setCurrentSsoRole($role);
 
         return $user;
     }

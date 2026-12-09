@@ -31,14 +31,15 @@ Dev and production configurations must be identical except for DNS hostnames, se
 | UI Components | shadcn/ui + Radix UI + Tailwind CSS |
 | Database | MySQL 8.0+ (SQLite for development) |
 | Real-time | Laravel Reverb (WebSocket) |
-| RBAC | Spatie Laravel Permission |
+| Authorization | Current SSO application role and OPTS business rules |
 | Testing | PHPUnit + Playwright E2E |
 
 ## Features
 
 ### Procurement Management
 - Create and manage procurements with linked transactions (PR, PO, Voucher)
-- Auto-generated reference numbers (e.g., `PR-GF-2026-02-001`)
+- PR references include the fund and requesting office, for example `PR-SEF-MBO-2026-12-001`. Planning registrations and PRs created directly in OPTS share one yearly sequence. Planning displays the number returned by OPTS.
+- Purchase orders and vouchers use the procurement’s requesting office. Examples include `PO-MBO-2026-12-001`, `CONT-PO-MBO-2026-12-002` and `VCH-MBO-2026-12-001`. Each document type has its own annual sequence.
 - Business rule validation for transaction dependencies
 
 ### Supported Data
@@ -64,12 +65,15 @@ Procurements and their PR, PO, and voucher records are created through the curre
 - Notification types: received, completed, overdue, out-of-workflow
 - Graceful degradation when Reverb is not running
 
-### Roles
+### SSO access
 | Role | Access |
 |------|--------|
-| **Administrator** | Full access, user management, workflow configuration |
-| **Endorser** | Endorse/receive/complete transactions for assigned office |
-| **Viewer** | Read-only access to procurements and transactions |
+| **guest** | View procurements and transactions |
+| **standard** | Process records with an active SSO office; handoffs require the document's assigned office |
+| **administrator** | Configure workflows and references; processing still requires an active office |
+| **super_administrator** | Same OPTS capabilities as administrator |
+
+Roles and grants are managed only in SSO. OPTS does not assign a second employee role.
 
 ## Prerequisites
 
@@ -88,7 +92,7 @@ With the shared `mysql` and Traefik containers running on `dev-net`, start OPTS 
 docker compose up -d --build
 ```
 
-Open <https://opts.lgu.lan>. The container uses the database credentials in your private `.env`, connects to the shared MySQL server, and preserves uploaded files in the `opts_storage` Docker volume. Startup runs pending migrations and seeds reference data only when the roles table is empty. The web server, queue worker, scheduler, and Reverb run inside the `opts2026` container.
+Open <https://opts.lgu.lan>. The container uses the database credentials in your private `.env`, connects to the shared MySQL server, and preserves uploaded files in the `opts_storage` Docker volume. Startup runs pending migrations and seeds reference data only when the fund-type table is empty. No employee roles or grants are seeded. The web server, queue worker, scheduler, and Reverb run inside the `opts2026` container.
 
 Run the same command after changing the app to rebuild its source and frontend assets. Single sign-on also requires active `SSO_CLIENT_ID` and `SSO_CLIENT_SECRET` values in `.env` and the exact callback `https://opts.lgu.lan/auth/sso/callback` registered with SSO.
 

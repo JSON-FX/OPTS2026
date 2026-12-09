@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\FundType;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -13,7 +14,6 @@ use App\Models\Supplier;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Voucher;
-use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -37,16 +37,14 @@ class VoucherControllerTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(RoleSeeder::class);
-
         $this->endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $this->endorser->assignRole('Endorser');
+        $this->endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $this->administrator = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $this->administrator->assignRole('Administrator');
+        $this->administrator->setCurrentSsoRole(SsoRole::Administrator);
 
         $this->viewer = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $this->viewer->assignRole('Viewer');
+        $this->viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $this->fundType = FundType::factory()->create(['abbreviation' => 'GAA']);
         $this->supplier = Supplier::factory()->create([
@@ -55,6 +53,7 @@ class VoucherControllerTest extends TestCase
         ]);
 
         $this->procurement = Procurement::factory()->create([
+            'end_user_id' => Office::factory()->create(['abbreviation' => 'MBO'])->id,
             'status' => 'Created',
         ]);
     }
@@ -91,7 +90,8 @@ class VoucherControllerTest extends TestCase
 
         $response = $this->actingAs($this->endorser)
             ->post(route('procurements.vouchers.store', $this->procurement), [
-                'reference_number' => 'VCH-2025-001',
+                'manual_reference' => true,
+                'reference_number' => 'VCH-MBO-2025-10-001',
                 'payee' => 'John Doe Payment Services',
             ]);
 
@@ -102,7 +102,7 @@ class VoucherControllerTest extends TestCase
         $this->assertDatabaseHas('transactions', [
             'procurement_id' => $this->procurement->id,
             'category' => 'VCH',
-            'reference_number' => 'VCH-2025-001',
+            'reference_number' => 'VCH-MBO-2025-10-001',
             'status' => 'Created',
         ]);
 
@@ -111,7 +111,7 @@ class VoucherControllerTest extends TestCase
             ->first();
 
         $this->assertNotNull($transaction);
-        $this->assertEquals('VCH-2025-001', $transaction->reference_number);
+        $this->assertEquals('VCH-MBO-2025-10-001', $transaction->reference_number);
 
         // Verify Voucher record
         $this->assertDatabaseHas('vouchers', [
@@ -136,6 +136,7 @@ class VoucherControllerTest extends TestCase
 
         $response = $this->actingAs($this->endorser)
             ->post(route('procurements.vouchers.store', $this->procurement), [
+                'manual_reference' => true,
                 'reference_number' => 'VCH-2025-002',
                 'payee' => 'John Doe',
             ]);
@@ -174,7 +175,8 @@ class VoucherControllerTest extends TestCase
 
         $response = $this->actingAs($this->endorser)
             ->post(route('procurements.vouchers.store', $this->procurement), [
-                'reference_number' => 'VCH-GAA-2025-10-042',
+                'manual_reference' => true,
+                'reference_number' => 'VCH-MBO-2025-10-042',
                 'payee' => 'Test Payee',
             ]);
 
@@ -183,7 +185,7 @@ class VoucherControllerTest extends TestCase
         $transaction = Transaction::where('category', 'VCH')->first();
 
         // Verify manual reference number stored exactly as input
-        $this->assertEquals('VCH-GAA-2025-10-042', $transaction->reference_number);
+        $this->assertEquals('VCH-MBO-2025-10-042', $transaction->reference_number);
     }
 
     /** @test */
@@ -213,12 +215,13 @@ class VoucherControllerTest extends TestCase
         // Create first VCH with reference number
         $this->actingAs($this->endorser)
             ->post(route('procurements.vouchers.store', $this->procurement), [
-                'reference_number' => 'VCH-2025-DUPLICATE',
+                'manual_reference' => true,
+                'reference_number' => 'VCH-MBO-2025-10-042',
                 'payee' => 'First Payee',
             ]);
 
         // Attempt to create second VCH with same reference number (new procurement)
-        $procurement2 = Procurement::factory()->create(['status' => 'Created']);
+        $procurement2 = Procurement::factory()->create(['status' => 'Created', 'end_user_id' => $this->procurement->end_user_id]);
 
         $prTransaction2 = Transaction::factory()->create([
             'procurement_id' => $procurement2->id,
@@ -242,7 +245,8 @@ class VoucherControllerTest extends TestCase
 
         $response = $this->actingAs($this->endorser)
             ->post(route('procurements.vouchers.store', $procurement2), [
-                'reference_number' => 'VCH-2025-DUPLICATE',
+                'manual_reference' => true,
+                'reference_number' => 'VCH-MBO-2025-10-042',
                 'payee' => 'Second Payee',
             ]);
 
@@ -250,7 +254,7 @@ class VoucherControllerTest extends TestCase
         $response->assertStatus(302);
 
         // Verify only one VCH with this reference exists
-        $this->assertEquals(1, Transaction::where('reference_number', 'VCH-2025-DUPLICATE')->count());
+        $this->assertEquals(1, Transaction::where('reference_number', 'VCH-MBO-2025-10-042')->count());
     }
 
     /** @test */
@@ -279,6 +283,7 @@ class VoucherControllerTest extends TestCase
 
         $response = $this->actingAs($this->viewer)
             ->post(route('procurements.vouchers.store', $this->procurement), [
+                'manual_reference' => true,
                 'reference_number' => 'VCH-2025-003',
                 'payee' => 'John Doe',
             ]);
@@ -322,7 +327,7 @@ class VoucherControllerTest extends TestCase
 
         $response = $this->actingAs($this->endorser)
             ->put(route('vouchers.update', $voucher->id), [
-                'reference_number' => 'VCH-2025-000001-UPDATED',
+                'reference_number' => 'VCH-MBO-2025-10-002',
                 'payee' => 'Updated Payee Name',
             ]);
 
@@ -335,7 +340,7 @@ class VoucherControllerTest extends TestCase
 
         $this->assertDatabaseHas('transactions', [
             'id' => $vchTransaction->id,
-            'reference_number' => 'VCH-2025-000001-UPDATED',
+            'reference_number' => 'VCH-MBO-2025-10-002',
         ]);
     }
 

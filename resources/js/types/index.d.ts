@@ -1,10 +1,13 @@
-import type { Role, Office } from './models';
+import type { SsoRole, Office } from './models';
 
 export interface User {
     id: number;
     name: string;
     email: string | null;
+    sso_role: SsoRole | null;
+    sso_role_label: string | null;
     can_process_transactions: boolean;
+    can_administer: boolean;
     email_verified_at?: string;
     office_id?: number;
     is_active: boolean;
@@ -12,7 +15,6 @@ export interface User {
     sso_position?: string;
     last_sso_login_at?: string;
     selected_year?: number;
-    roles?: Role[];
     office?: Office;
 }
 
