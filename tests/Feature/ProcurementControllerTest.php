@@ -283,10 +283,11 @@ class ProcurementControllerTest extends TestCase
             'created_by_user_id' => $endorser->id,
         ]);
 
-        // Create PR only
+        // A completed PR unlocks the PO only.
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $procurement->id,
             'category' => Transaction::CATEGORY_PURCHASE_REQUEST,
+            'status' => 'Completed',
             'created_by_user_id' => $endorser->id,
         ]);
         PurchaseRequest::factory()->create([

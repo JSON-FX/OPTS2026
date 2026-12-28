@@ -41,11 +41,11 @@ class AutomaticDocumentReferenceTest extends TestCase
         $office = Office::firstWhere('abbreviation', 'MBO') ?? Office::factory()->create(['abbreviation' => 'MBO']);
         $procurement = Procurement::factory()->create(['end_user_id' => $office->id]);
         if ($category !== 'PR') {
-            $transaction = Transaction::factory()->create(['procurement_id' => $procurement->id, 'category' => 'PR', 'reference_number' => 'EXISTING-PR-'.$procurement->id]);
+            $transaction = Transaction::factory()->create(['procurement_id' => $procurement->id, 'category' => 'PR', 'status' => 'Completed', 'reference_number' => 'EXISTING-PR-'.$procurement->id]);
             PurchaseRequest::factory()->create(['transaction_id' => $transaction->id]);
         }
         if ($category === 'VCH') {
-            $transaction = Transaction::factory()->create(['procurement_id' => $procurement->id, 'category' => 'PO', 'reference_number' => 'EXISTING-PO-'.$procurement->id]);
+            $transaction = Transaction::factory()->create(['procurement_id' => $procurement->id, 'category' => 'PO', 'status' => 'Completed', 'reference_number' => 'EXISTING-PO-'.$procurement->id]);
             PurchaseOrder::factory()->create(['transaction_id' => $transaction->id]);
         }
 
@@ -239,6 +239,7 @@ class AutomaticDocumentReferenceTest extends TestCase
         $procurement = $this->procurement('PO');
         $this->post(route('procurements.purchase-orders.store', $procurement), $this->payload('PO', ['is_continuation' => true]))
             ->assertSessionHasNoErrors();
+        $procurement->purchaseOrder->transaction->update(['status' => 'Completed']);
         $this->post(route('procurements.vouchers.store', $procurement), $this->payload('VCH'))
             ->assertSessionHasNoErrors();
         $this->assertDatabaseHas('transactions', ['procurement_id' => $procurement->id, 'reference_number' => 'CONT-PO-MBO-2026-10-001']);

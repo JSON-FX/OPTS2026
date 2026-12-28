@@ -66,7 +66,7 @@ class PurchaseOrderControllerTest extends TestCase
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
             'reference_number' => 'PR-GAA-2025-10-001',
-            'status' => 'Created',
+            'status' => 'Completed',
         ]);
         PurchaseRequest::factory()->create([
             'transaction_id' => $prTransaction->id,
@@ -113,6 +113,7 @@ class PurchaseOrderControllerTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
             'reference_number' => 'PR-GAA-2025-10-001',
         ]);
         PurchaseRequest::factory()->create([
@@ -145,6 +146,7 @@ class PurchaseOrderControllerTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
         ]);
         PurchaseRequest::factory()->create(['transaction_id' => $prTransaction->id]);
         $poTransaction = Transaction::factory()->create([
@@ -202,6 +204,7 @@ class PurchaseOrderControllerTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
             'reference_number' => 'PR-GAA-2024-12-999',
         ]);
         PurchaseRequest::factory()->create([
@@ -238,6 +241,7 @@ class PurchaseOrderControllerTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
             'reference_number' => 'PR-GAA-2025-10-001',
         ]);
         PurchaseRequest::factory()->create([

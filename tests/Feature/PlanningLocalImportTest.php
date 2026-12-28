@@ -322,6 +322,7 @@ class PlanningLocalImportTest extends TestCase
         $this->submit()->assertUnprocessable()->assertJsonValidationErrors('source.allocations');
         $this->assertDatabaseCount('planning_local_receipts', 0);
     }
+
     private function epaPayload(): array
     {
         $payload = $this->payload;
@@ -473,7 +474,7 @@ class PlanningLocalImportTest extends TestCase
         $post('release', array_replace($release, ['final_app_id' => 99]))->assertConflict();
         $this->assertFalse($rules->canCreatePO($procurement->fresh()));
         $released = $post('release', $release)->assertOk()->assertJsonPath('epa_status', 'released')->json();
-        $this->assertTrue($rules->canCreatePO($procurement->fresh()));
+        $this->assertFalse($rules->canCreatePO($procurement->fresh()));
         $this->assertSame(64, strlen($released['release_digest']));
         $post('release', $release)->assertOk()->assertExactJson($released);
         $post('release', array_replace($release, ['funding_reference' => 'Other authority']))->assertConflict();
@@ -525,6 +526,4 @@ class PlanningLocalImportTest extends TestCase
         $this->assertDatabaseCount('purchase_requests', 1);
         $this->assertDatabaseCount('planning_epa_events', 2);
     }
-
-
 }

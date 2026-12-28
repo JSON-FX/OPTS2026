@@ -65,21 +65,27 @@ class ProcurementBusinessRulesTest extends TestCase
     }
 
     /** @test */
-    public function can_create_po_returns_true_when_pr_exists_and_no_po_exists(): void
+    public function can_create_po_only_after_a_live_pr_completes(): void
     {
         $procurement = $this->createProcurement();
-        $this->createPurchaseRequest($procurement);
+        $pr = $this->createPurchaseRequest($procurement);
 
-        $result = $this->businessRules->canCreatePO($procurement);
-
-        $this->assertTrue($result);
+        $this->assertFalse($this->businessRules->canCreatePO($procurement));
+        $pr->update(['status' => 'Completed']);
+        $this->assertTrue($this->businessRules->canCreatePO($procurement));
+        $procurement->epa_status = 'held';
+        $this->assertFalse($this->businessRules->canCreatePO($procurement));
+        $procurement->epa_status = 'released';
+        $this->assertTrue($this->businessRules->canCreatePO($procurement));
+        $pr->delete();
+        $this->assertFalse($this->businessRules->canCreatePO($procurement));
     }
 
     /** @test */
     public function can_create_po_returns_false_when_po_already_exists(): void
     {
         $procurement = $this->createProcurement();
-        $this->createPurchaseRequest($procurement);
+        $this->createPurchaseRequest($procurement)->update(['status' => 'Completed']);
         $this->createPurchaseOrder($procurement);
 
         $result = $this->businessRules->canCreatePO($procurement);
@@ -99,23 +105,29 @@ class ProcurementBusinessRulesTest extends TestCase
     }
 
     /** @test */
-    public function can_create_vch_returns_true_when_po_exists_and_no_vch_exists(): void
+    public function can_create_vch_only_after_a_live_po_completes(): void
     {
         $procurement = $this->createProcurement();
-        $this->createPurchaseRequest($procurement);
-        $this->createPurchaseOrder($procurement);
+        $this->createPurchaseRequest($procurement)->update(['status' => 'Completed']);
+        $po = $this->createPurchaseOrder($procurement);
 
-        $result = $this->businessRules->canCreateVCH($procurement);
-
-        $this->assertTrue($result);
+        $this->assertFalse($this->businessRules->canCreateVCH($procurement));
+        $po->update(['status' => 'Completed']);
+        $this->assertTrue($this->businessRules->canCreateVCH($procurement));
+        $procurement->epa_status = 'held';
+        $this->assertFalse($this->businessRules->canCreateVCH($procurement));
+        $procurement->epa_status = 'released';
+        $this->assertTrue($this->businessRules->canCreateVCH($procurement));
+        $po->delete();
+        $this->assertFalse($this->businessRules->canCreateVCH($procurement));
     }
 
     /** @test */
     public function can_create_vch_returns_false_when_vch_already_exists(): void
     {
         $procurement = $this->createProcurement();
-        $this->createPurchaseRequest($procurement);
-        $this->createPurchaseOrder($procurement);
+        $this->createPurchaseRequest($procurement)->update(['status' => 'Completed']);
+        $this->createPurchaseOrder($procurement)->update(['status' => 'Completed']);
         $this->createVoucher($procurement);
 
         $result = $this->businessRules->canCreateVCH($procurement);
@@ -216,7 +228,7 @@ class ProcurementBusinessRulesTest extends TestCase
         $procurement1 = $this->createProcurement();
         $procurement2 = $this->createProcurement();
 
-        $this->createPurchaseRequest($procurement1);
+        $this->createPurchaseRequest($procurement1)->update(['status' => 'Completed']);
 
         $this->assertTrue($this->businessRules->canCreatePO($procurement1));
         $this->assertFalse($this->businessRules->canCreatePO($procurement2));

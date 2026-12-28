@@ -120,7 +120,7 @@ class SSOServiceTest extends TestCase
     public function test_authorization_reuse_is_bound_to_the_request_token_and_client(): void
     {
         Http::fake(['*/api/v1/sso/authorize' => Http::response(['authorized' => true, 'role' => 'standard', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840']])]);
-        $request = \Illuminate\Http\Request::create('/connect/pilot/launch', 'POST');
+        $request = \Illuminate\Http\Request::create('/dashboard');
 
         $this->service->authorizeForRequest($request, 'first-token');
         app(SSOService::class)->authorizeForRequest($request, 'first-token');
@@ -177,7 +177,6 @@ class SSOServiceTest extends TestCase
             $this->fail('Rate-limited authorization must fail closed.');
         } catch (SSOUnavailableException $exception) {
             $this->assertSame($delay, $exception->retryAfter);
-            $this->assertSame((string) $delay, $exception->retryHeaders()['Retry-After']);
         }
         try {
             app(SSOService::class)->offices();

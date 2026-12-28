@@ -17,26 +17,34 @@ class ProcurementBusinessRules
         return ! $procurement->purchaseRequest()->exists();
     }
 
-    /**
-     * Check if a Purchase Order can be created for the procurement.
-     * Returns true only if PR exists AND no PO exists yet.
-     */
     public function canCreatePO(Procurement $procurement): bool
     {
-        return $procurement->epa_status !== 'held'
-            && $procurement->purchaseRequest()->exists()
-            && ! $procurement->purchaseOrder()->exists();
+        return $this->purchaseOrderCreationError($procurement) === null;
     }
 
-    /**
-     * Check if a Voucher can be created for the procurement.
-     * Returns true only if PO exists AND no VCH exists yet.
-     */
+    public function purchaseOrderCreationError(Procurement $procurement): ?string
+    {
+        return match (true) {
+            $procurement->epa_status === 'held' => 'BAC Secretariat must release the EPA award restriction first.',
+            $procurement->purchaseOrder()->exists() => 'This procurement already has a purchase order.',
+            ! $procurement->purchaseRequest()->where('transactions.status', 'Completed')->exists() => 'Complete the purchase request before creating a purchase order.',
+            default => null,
+        };
+    }
+
     public function canCreateVCH(Procurement $procurement): bool
     {
-        return $procurement->epa_status !== 'held'
-            && $procurement->purchaseOrder()->exists()
-            && ! $procurement->voucher()->exists();
+        return $this->voucherCreationError($procurement) === null;
+    }
+
+    public function voucherCreationError(Procurement $procurement): ?string
+    {
+        return match (true) {
+            $procurement->epa_status === 'held' => 'BAC Secretariat must release the EPA award restriction first.',
+            $procurement->voucher()->exists() => 'This procurement already has a voucher.',
+            ! $procurement->purchaseOrder()->where('transactions.status', 'Completed')->exists() => 'Complete the purchase order before creating a voucher.',
+            default => null,
+        };
     }
 
     /**

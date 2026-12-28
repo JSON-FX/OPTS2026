@@ -38,10 +38,10 @@ class VoucherController extends Controller
      */
     public function create(Procurement $procurement): Response|RedirectResponse
     {
-        if (! $this->businessRules->canCreateVCH($procurement)) {
+        if ($error = $this->businessRules->voucherCreationError($procurement)) {
             return redirect()
                 ->route('procurements.show', $procurement)
-                ->with('error', $procurement->epa_status === 'held' ? 'BAC Secretariat must release the EPA award restriction first.' : 'Purchase Order required before creating Voucher');
+                ->with('error', $error);
         }
 
         // Eager load relationships for COMPLETE context display
@@ -79,17 +79,17 @@ class VoucherController extends Controller
     public function store(StoreVoucherRequest $request, Procurement $procurement): RedirectResponse
     {
         // AC#5 - Business rule validation
-        if (! $this->businessRules->canCreateVCH($procurement)) {
+        if ($error = $this->businessRules->voucherCreationError($procurement)) {
             return back()
                 ->withInput()
-                ->withErrors(['procurement' => $procurement->epa_status === 'held' ? 'BAC Secretariat must release the EPA award restriction first.' : 'Purchase Order required before creating Voucher']);
+                ->withErrors(['procurement' => $error]);
         }
 
         try {
             $referenceNumber = DB::transaction(function () use ($request, $procurement) {
                 $lockedProcurement = Procurement::whereKey($procurement->id)->lockForUpdate()->firstOrFail();
-                if (! $this->businessRules->canCreateVCH($lockedProcurement)) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['procurement' => $lockedProcurement->epa_status === 'held' ? 'BAC Secretariat must release the EPA award restriction first.' : 'The procurement already contains this document or its prerequisite is missing.']);
+                if ($error = $this->businessRules->voucherCreationError($lockedProcurement)) {
+                    throw ValidationException::withMessages(['procurement' => $error]);
                 }
 
                 $office = (string) $lockedProcurement->endUser?->abbreviation;

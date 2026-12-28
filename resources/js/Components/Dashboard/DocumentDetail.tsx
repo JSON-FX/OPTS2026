@@ -1,8 +1,8 @@
-import SubworkflowDetails from '@/Components/SubworkflowDetails';
+import DocumentRouteSteps from "@/Components/DocumentRouteSteps";
+import { documentRoute } from "@/lib/documentRoute";
 import { Link } from "@inertiajs/react";
 import {
     ArrowUpRight,
-    Check,
     CheckCircle2,
     Clock3,
     ShieldCheck,
@@ -60,31 +60,7 @@ export default function DocumentDetail({
     inOverview?: boolean;
     onClose?: () => void;
 }) {
-    const steps: (DashboardDocument["workflow_steps"][number] & {
-        office_id?: number | null;
-    })[] = [...document.workflow_steps].sort(
-        (a, b) => a.step_order - b.step_order,
-    );
-    const currentStep = steps.find(
-        (step) => step.id === document.current_step_id,
-    );
-    const complete = document.status === "Completed";
-    const cancelled = document.status === "Cancelled";
-    // Keep terminal and earlier-step presentation consistent with TimelineService.
-    const terminal = complete || cancelled;
-    const awaitingHandoff =
-        document.status === "In Progress" &&
-        !document.received_at &&
-        currentStep?.office_id != null &&
-        document.current_office_id != null &&
-        currentStep.office_id !== document.current_office_id;
-    const recipientStep = awaitingHandoff
-        ? steps.find(
-              (step) =>
-                  step.office_id === document.current_office_id &&
-                  step.step_order > currentStep.step_order,
-          )
-        : undefined;
+    const { steps, summary, terminal } = documentRoute(document);
     const nextAction =
         !viewer && canProcess && !terminal ? document.next_action : null;
     const created = new Date(document.created_at);
@@ -148,74 +124,9 @@ export default function DocumentDetail({
             {document.current_substep_id && <p className="text-sm text-muted-foreground">Substep due {document.substep_eta} · Parent due {document.parent_eta}</p>}
             <div className="op-timeline-title">
                 <h4>Document route</h4>
-                <span>
-                    {cancelled
-                        ? "Route closed"
-                        : complete
-                          ? `${steps.length}/${steps.length} complete`
-                          : awaitingHandoff
-                            ? recipientStep
-                                ? `Step ${recipientStep.step_order} of ${steps.length} · Awaiting receipt`
-                                : "Awaiting receipt"
-                            : currentStep
-                              ? `Step ${currentStep.step_order} of ${steps.length}`
-                              : steps.length
-                                ? "Current step unavailable"
-                                : "No assigned route"}
-                </span>
+                <span>{summary}</span>
             </div>
-            <ol className="op-route">
-                {steps.map((step) => {
-                    const stepCompleted =
-                        complete ||
-                        (currentStep != null &&
-                            step.step_order < currentStep.step_order);
-                    const isCurrent =
-                        !terminal &&
-                        (awaitingHandoff
-                            ? step.id === recipientStep?.id
-                            : step.id === document.current_step_id);
-                    const endorsedStep =
-                        awaitingHandoff && step.id === document.current_step_id;
-                    return (
-                        <li
-                            key={step.id}
-                            className={
-                                stepCompleted
-                                    ? "is-complete"
-                                    : isCurrent
-                                      ? "is-current"
-                                      : ""
-                            }
-                        >
-                            <span className="op-route-dot">
-                                {stepCompleted ? (
-                                    <Check aria-hidden="true" />
-                                ) : (
-                                    step.step_order
-                                )}
-                            </span>
-                            <div>
-                                <strong>{step.office_name}</strong>
-                                <small>
-                                    {cancelled
-                                        ? "Route closed"
-                                        : stepCompleted
-                                          ? "Step completed"
-                                          : endorsedStep
-                                            ? `Endorsed · awaiting receipt at ${document.current_office_name ?? "the receiving office"}`
-                                            : awaitingHandoff && isCurrent
-                                              ? "Awaiting receipt"
-                                              : isCurrent
-                                                ? document.current_substep_id ? "Main step active" : "Current office"
-                                                : "Upcoming office"}
-                                </small>
-                                <SubworkflowDetails substeps={step.substeps} />
-                            </div>
-                        </li>
-                    );
-                })}
-            </ol>
+            <DocumentRouteSteps steps={steps} variant="dashboard" />
             {steps.length === 0 && (
                 <p className="op-inline-empty">
                     No workflow is assigned to this document.

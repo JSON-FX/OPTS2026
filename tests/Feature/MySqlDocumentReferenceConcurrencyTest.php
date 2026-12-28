@@ -111,10 +111,10 @@ class MySqlDocumentReferenceConcurrencyTest extends TestCase
         foreach (['MBO', 'MAO-MISS'] as $officeCode) {
             $office = Office::factory()->create(['abbreviation' => $officeCode]);
             $procurement = Procurement::factory()->create(['end_user_id' => $office->id]);
-            $pr = Transaction::factory()->create(['procurement_id' => $procurement->id, 'category' => 'PR']);
+            $pr = Transaction::factory()->create(['procurement_id' => $procurement->id, 'category' => 'PR', 'status' => 'Completed']);
             PurchaseRequest::factory()->create(['transaction_id' => $pr->id]);
             if ($category === 'VCH') {
-                $po = Transaction::factory()->create(['procurement_id' => $procurement->id, 'category' => 'PO']);
+                $po = Transaction::factory()->create(['procurement_id' => $procurement->id, 'category' => 'PO', 'status' => 'Completed']);
                 PurchaseOrder::factory()->create(['transaction_id' => $po->id]);
             }
             $fields = $category === 'PO' ? ['supplier_id' => $supplier->id, 'contract_price' => '100.00'] : ['payee' => 'Test payee'];

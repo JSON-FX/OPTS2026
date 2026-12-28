@@ -38,6 +38,7 @@ Dev and production configurations must be identical except for DNS hostnames, se
 
 ### Procurement Management
 - Create and manage procurements with linked transactions (PR, PO, Voucher)
+- Complete the purchase request before creating a purchase order. Complete the purchase order before creating a voucher. During a handoff, the receiving office must confirm receipt before the workflow advances.
 - PR references include the fund and requesting office, for example `PR-SEF-MBO-2026-12-001`. Planning registrations and PRs created directly in OPTS share one yearly sequence. Planning displays the number returned by OPTS.
 - Purchase orders and vouchers use the procurement’s requesting office. Examples include `PO-MBO-2026-12-001`, `CONT-PO-MBO-2026-12-002` and `VCH-MBO-2026-12-001`. Each document type has its own annual sequence.
 - Business rule validation for transaction dependencies

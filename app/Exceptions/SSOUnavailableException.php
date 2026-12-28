@@ -11,11 +11,4 @@ class SSOUnavailableException extends RuntimeException
     {
         parent::__construct($message, $code, $previous);
     }
-
-    public function retryHeaders(): array
-    {
-        return ['Cache-Control' => 'no-store', ...($this->retryAfter === null ? [] : [
-            'Retry-After' => (string) max(1, min(300, $this->retryAfter)),
-        ])];
-    }
 }

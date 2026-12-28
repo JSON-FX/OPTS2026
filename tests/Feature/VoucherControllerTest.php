@@ -66,7 +66,7 @@ class VoucherControllerTest extends TestCase
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
             'reference_number' => 'PR-GAA-2025-10-001',
-            'status' => 'Created',
+            'status' => 'Completed',
         ]);
         PurchaseRequest::factory()->create([
             'transaction_id' => $prTransaction->id,
@@ -77,7 +77,7 @@ class VoucherControllerTest extends TestCase
             'procurement_id' => $this->procurement->id,
             'category' => 'PO',
             'reference_number' => 'PO-2025-10-042',
-            'status' => 'Created',
+            'status' => 'Completed',
         ]);
         PurchaseOrder::factory()->create([
             'transaction_id' => $poTransaction->id,
@@ -127,6 +127,7 @@ class VoucherControllerTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
             'reference_number' => 'PR-GAA-2025-10-001',
         ]);
         PurchaseRequest::factory()->create([
@@ -156,6 +157,7 @@ class VoucherControllerTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
         ]);
         PurchaseRequest::factory()->create([
             'transaction_id' => $prTransaction->id,
@@ -165,6 +167,7 @@ class VoucherControllerTest extends TestCase
         $poTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PO',
+            'status' => 'Completed',
         ]);
         PurchaseOrder::factory()->create([
             'transaction_id' => $poTransaction->id,
@@ -195,6 +198,7 @@ class VoucherControllerTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
         ]);
         PurchaseRequest::factory()->create([
             'transaction_id' => $prTransaction->id,
@@ -204,6 +208,7 @@ class VoucherControllerTest extends TestCase
         $poTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PO',
+            'status' => 'Completed',
         ]);
         PurchaseOrder::factory()->create([
             'transaction_id' => $poTransaction->id,
@@ -226,6 +231,7 @@ class VoucherControllerTest extends TestCase
         $prTransaction2 = Transaction::factory()->create([
             'procurement_id' => $procurement2->id,
             'category' => 'PR',
+            'status' => 'Completed',
         ]);
         PurchaseRequest::factory()->create([
             'transaction_id' => $prTransaction2->id,
@@ -235,6 +241,7 @@ class VoucherControllerTest extends TestCase
         $poTransaction2 = Transaction::factory()->create([
             'procurement_id' => $procurement2->id,
             'category' => 'PO',
+            'status' => 'Completed',
         ]);
         PurchaseOrder::factory()->create([
             'transaction_id' => $poTransaction2->id,
@@ -264,6 +271,7 @@ class VoucherControllerTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
         ]);
         PurchaseRequest::factory()->create([
             'transaction_id' => $prTransaction->id,
@@ -273,6 +281,7 @@ class VoucherControllerTest extends TestCase
         $poTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PO',
+            'status' => 'Completed',
         ]);
         PurchaseOrder::factory()->create([
             'transaction_id' => $poTransaction->id,

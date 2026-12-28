@@ -158,6 +158,20 @@ class NavigationTest extends TestCase
         $this->assertFalse(collect(Route::getRoutes())->contains(fn ($route) => str_starts_with($route->getName() ?? '', 'admin.migration.')));
     }
 
+    public function test_connect_widget_is_removed(): void
+    {
+        $user = User::factory()->create();
+        $user->setCurrentSsoRole(SsoRole::Standard);
+
+        $this->actingAs($user)->get('/dashboard')->assertOk()->assertInertia(fn ($page) => $page
+            ->missing('connectWidget')
+            ->has('notifications.unread_count')
+        );
+        $this->postJson('/connect/pilot/launch')->assertNotFound();
+        $this->postJson('/connect/pilot/introspect')->assertNotFound();
+        $this->assertFileDoesNotExist(public_path('js/lgu-connect-widget.js'));
+    }
+
     public function test_notification_bell_icon_visible_in_layout(): void
     {
         $user = User::factory()->create();

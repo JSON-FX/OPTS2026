@@ -138,6 +138,7 @@ class WorkflowAssignmentTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
             'reference_number' => 'PR-GAA-2026-02-001',
         ]);
         PurchaseRequest::factory()->create([
@@ -177,6 +178,7 @@ class WorkflowAssignmentTest extends TestCase
         $prTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PR',
+            'status' => 'Completed',
             'reference_number' => 'PR-GAA-2026-02-001',
         ]);
         PurchaseRequest::factory()->create([
@@ -187,6 +189,7 @@ class WorkflowAssignmentTest extends TestCase
         $poTransaction = Transaction::factory()->create([
             'procurement_id' => $this->procurement->id,
             'category' => 'PO',
+            'status' => 'Completed',
             'reference_number' => 'PO-2026-02-001',
         ]);
         PurchaseOrder::factory()->create([

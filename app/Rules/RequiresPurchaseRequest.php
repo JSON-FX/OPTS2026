@@ -28,8 +28,8 @@ class RequiresPurchaseRequest implements ValidationRule
             return;
         }
 
-        if (! $this->businessRules->canCreatePO($procurement)) {
-            $fail('You must create a Purchase Request before adding a Purchase Order for this procurement.');
+        if ($error = $this->businessRules->purchaseOrderCreationError($procurement)) {
+            $fail($error);
         }
     }
 }

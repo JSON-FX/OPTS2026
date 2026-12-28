@@ -1,3 +1,4 @@
+import DocumentRouteSteps from "@/Components/DocumentRouteSteps";
 import { PhpAmountInput } from "@/Components/Forms/PhpAmountInput";
 import {
     AlertDialog,
@@ -102,6 +103,7 @@ import {
 } from "react";
 
 import DashboardLayout from "@/Layouts/DashboardLayout";
+import { documentRoute } from "@/lib/documentRoute";
 import {
     activityDate,
     documentName,
@@ -1919,13 +1921,11 @@ export default function ProcurementWorkspace(
                                                     (item) =>
                                                         item.kind === kind,
                                                 );
-                                            const preceding =
-                                                index === 0 ||
-                                                selected.documents.some(
-                                                    (item) =>
-                                                        item.kind ===
-                                                        kinds[index - 1],
-                                                );
+                                            const canCreate = {
+                                                PR: props.canCreatePR,
+                                                PO: props.canCreatePO,
+                                                VCH: props.canCreateVCH,
+                                            }[kind];
                                             const Icon =
                                                 kind === "PR"
                                                     ? FileText
@@ -1998,16 +1998,9 @@ export default function ProcurementWorkspace(
                                                                 <p>
                                                                     {selected.raw.epa_status === "held" && kind !== "PR"
                                                                         ? "EPA award restriction. BAC Secretariat must release this request before this document can be created."
-                                                                        : preceding
-                                                                        ? "Create this document to continue the procurement."
-                                                                        : "Create a " +
-                                                                          documentName(
-                                                                              kinds[
-                                                                                  index -
-                                                                                      1
-                                                                              ],
-                                                                          ).toLowerCase() +
-                                                                          " first."}
+                                                                        : canCreate || index === 0
+                                                                          ? "Create this document to continue the procurement."
+                                                                          : `Complete the ${documentName(kinds[index - 1]).toLowerCase()} first.`}
                                                                 </p>
                                                             </>
                                                         )}
@@ -2033,13 +2026,7 @@ export default function ProcurementWorkspace(
                                                             <Button
                                                                 data-slot="button"
                                                                 variant="outline"
-                                                                disabled={
-                                                                    !{
-                                                                        PR: props.canCreatePR,
-                                                                        PO: props.canCreatePO,
-                                                                        VCH: props.canCreateVCH,
-                                                                    }[kind]
-                                                                }
+                                                                disabled={!canCreate}
                                                                 onClick={() =>
                                                                     router.get(
                                                                         route(
@@ -2398,61 +2385,10 @@ export default function ProcurementWorkspace(
                                 : <strong>{activeDocument.officeName}</strong>
                             </p>
                             <h4>Document route</h4>
-                            <ol>
-                                {activeDocument.raw.workflow_steps.map(
-                                    (step, index) => {
-                                        const current =
-                                            activeDocument.raw
-                                                .current_step_id === step.id &&
-                                            activeDocument.status !==
-                                                "Completed";
-                                        const currentOrder =
-                                            activeDocument.raw.workflow_steps.find(
-                                                (item) =>
-                                                    item.id ===
-                                                    activeDocument.raw
-                                                        .current_step_id,
-                                            )?.step_order;
-                                        const done =
-                                            activeDocument.status ===
-                                                "Completed" ||
-                                            (currentOrder !== undefined &&
-                                                step.step_order < currentOrder);
-                                        return (
-                                            <li
-                                                key={step.id}
-                                                className={
-                                                    done
-                                                        ? "is-done"
-                                                        : current
-                                                          ? "is-current"
-                                                          : ""
-                                                }
-                                            >
-                                                <span>
-                                                    {done ? (
-                                                        <Check />
-                                                    ) : (
-                                                        index + 1
-                                                    )}
-                                                </span>
-                                                <div>
-                                                    <strong>
-                                                        {step.office_name}
-                                                    </strong>
-                                                    <small>
-                                                        {done
-                                                            ? "Step completed"
-                                                            : current
-                                                              ? "Current office"
-                                                              : "Upcoming office"}
-                                                    </small>
-                                                </div>
-                                            </li>
-                                        );
-                                    },
-                                )}
-                            </ol>
+                            <DocumentRouteSteps
+                                steps={documentRoute(activeDocument.raw).steps}
+                                variant="procurement"
+                            />
                             {!activeDocument.raw.workflow_steps.length && (
                                 <p className="pp-inline-empty">
                                     No workflow route assigned.

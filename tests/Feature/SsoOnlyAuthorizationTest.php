@@ -212,6 +212,9 @@ class SsoOnlyAuthorizationTest extends TestCase
             $transaction = $procurement->transactions()->where('category', $category)->sole();
             $this->assertDatabaseHas($table, ['transaction_id' => $transaction->id]);
             $this->assertStringStartsWith($category.'-', $transaction->reference_number);
+            if ($category !== 'VCH') {
+                $transaction->update(['status' => 'Completed']);
+            }
         }
         $this->assertSame(3, $procurement->transactions()->count());
         $this->assertSame('In Progress', $procurement->fresh()->status);

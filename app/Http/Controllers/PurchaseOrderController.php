@@ -38,10 +38,10 @@ class PurchaseOrderController extends Controller
      */
     public function create(Procurement $procurement): Response|RedirectResponse
     {
-        if (! $this->businessRules->canCreatePO($procurement)) {
+        if ($error = $this->businessRules->purchaseOrderCreationError($procurement)) {
             return redirect()
                 ->route('procurements.show', $procurement)
-                ->with('error', $procurement->epa_status === 'held' ? 'BAC Secretariat must release the EPA award restriction first.' : 'Purchase Request required before creating Purchase Order');
+                ->with('error', $error);
         }
 
         $procurement->load([
@@ -80,10 +80,10 @@ class PurchaseOrderController extends Controller
     public function store(StorePurchaseOrderRequest $request, Procurement $procurement): RedirectResponse
     {
         // AC#5 - Business rule validation
-        if (! $this->businessRules->canCreatePO($procurement)) {
+        if ($error = $this->businessRules->purchaseOrderCreationError($procurement)) {
             return back()
                 ->withInput()
-                ->withErrors(['procurement' => $procurement->epa_status === 'held' ? 'BAC Secretariat must release the EPA award restriction first.' : 'Purchase Request required before creating Purchase Order']);
+                ->withErrors(['procurement' => $error]);
         }
 
         try {
@@ -92,8 +92,8 @@ class PurchaseOrderController extends Controller
 
             $referenceNumber = DB::transaction(function () use ($request, $procurement, $supplier) {
                 $lockedProcurement = Procurement::whereKey($procurement->id)->lockForUpdate()->firstOrFail();
-                if (! $this->businessRules->canCreatePO($lockedProcurement)) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['procurement' => $lockedProcurement->epa_status === 'held' ? 'BAC Secretariat must release the EPA award restriction first.' : 'The procurement already contains this document or its prerequisite is missing.']);
+                if ($error = $this->businessRules->purchaseOrderCreationError($lockedProcurement)) {
+                    throw ValidationException::withMessages(['procurement' => $error]);
                 }
 
                 $office = (string) $lockedProcurement->endUser?->abbreviation;
