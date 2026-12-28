@@ -377,7 +377,7 @@ class DashboardService
         return null;
     }
 
-    private function documentUrl(Transaction $transaction): ?string
+    public function documentUrl(Transaction $transaction): ?string
     {
         [$route, $id] = match ($transaction->category) {
             'PR' => ['purchase-requests.show', $transaction->purchaseRequest?->id],

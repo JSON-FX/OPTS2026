@@ -18,16 +18,45 @@ export interface User {
     office?: Office;
 }
 
+export interface NotificationDocument {
+    id: number;
+    ref: string;
+    category: 'PR' | 'PO' | 'VCH';
+    purpose: string;
+    status: string;
+    office: string | null;
+    holder: string | null;
+    holder_id: number | null;
+    received_at: string | null;
+    due_at: string | null;
+    step: string;
+    step_id: number | null;
+    substep_id: number | null;
+    target_days: number | null;
+    url: string | null;
+    history: {
+        id: number;
+        kind: string;
+        office: string | null;
+        recipient: string | null;
+        at: string;
+    }[];
+}
+
 export interface AppNotification {
     id: string;
     type: string;
     message: string;
     read_at: string | null;
     created_at: string;
+    created_at_raw: string;
+    document: NotificationDocument | null;
+    target: Pick<NotificationDocument, 'due_at' | 'holder_id' | 'step' | 'step_id' | 'substep_id'> | null;
     data: Record<string, unknown>;
 }
 
 export interface NotificationsData {
+    server_time: string;
     unread_count: number;
     recent: AppNotification[];
 }

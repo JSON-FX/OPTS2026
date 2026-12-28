@@ -6,6 +6,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withSchedule(function (\Illuminate\Console\Scheduling\Schedule $schedule) {
+        $schedule->command('opts:remind-workflow-deadlines')->everyFiveMinutes()->withoutOverlapping(30);
         $schedule->command('opts:check-overdue')->dailyAt('08:00');
     })
     ->withRouting(

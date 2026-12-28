@@ -59,6 +59,7 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'last_sso_login_at' => 'datetime',
             'selected_year' => 'integer',
+            'reminder_days' => 'integer',
             'sso_position_id' => 'integer',
         ];
     }

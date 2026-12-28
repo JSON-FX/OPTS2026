@@ -1,6 +1,7 @@
 import '../css/app.css';
 import '../css/dashboard.css';
 import '../css/dashboard-motion.css';
+import '../css/notifications.css';
 import './bootstrap';
 import { initializeConnectWidget } from './connect-widget';
 

@@ -14,7 +14,7 @@ import { useToast } from '@/Components/ui/use-toast';
 import type { PageProps } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
 import {
-    Building2, ChevronDown, ChevronRight, FileText, FolderOpen,
+    Bell, Building2, ChevronDown, ChevronRight, FileText, FolderOpen,
     LayoutDashboard, Menu, PanelLeft, Receipt, SlidersHorizontal,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -42,7 +42,7 @@ interface DashboardLayoutProps {
 }
 
 export default function DashboardLayout({ children, title, breadcrumbs, mainId = 'dashboard-main', rootClassName = '', toastFlash = true, onPendingReceipts, onViewDocument }: DashboardLayoutProps) {
-    const { auth, flash, pendingReceiptsCount = 0 } = usePage<PageProps>().props;
+    const { auth, flash, notifications, pendingReceiptsCount = 0 } = usePage<PageProps>().props;
     const user = auth.user;
     const administrator = user.can_administer;
     const roleLabel = user.sso_role_label ?? 'SSO role unavailable';
@@ -91,13 +91,16 @@ export default function DashboardLayout({ children, title, breadcrumbs, mainId =
             { name: 'Procurements', routeName: 'procurements.index', icon: FolderOpen },
             { name: 'Transactions', routeName: 'transactions.index', icon: FileText },
             ...(user.can_process_transactions ? [{ name: 'Pending receipts', routeName: 'transactions.pending', icon: Receipt }] : []),
+            { name: 'Notifications', routeName: 'notifications.index', icon: Bell },
         ];
         return <>
             <nav aria-label={mobile ? 'Mobile navigation' : 'Main navigation'}>
                 {items.map(({ name, routeName, icon: Icon }) => {
                     const pendingAction = routeName === 'transactions.pending' ? onPendingReceipts : undefined;
-                    const active = routeName === 'dashboard' ? route().current('dashboard*') : routeName === 'procurements.index' ? isProcurement : routeName === 'transactions.pending' ? route().current(routeName) : isTransaction && !route().current('transactions.pending');
-                    const contents = <><Icon aria-hidden="true" /><span>{name}</span>{routeName === 'transactions.pending' && <span className="op-nav-count">{pendingReceiptsCount}</span>}</>;
+                    const active = routeName === 'dashboard' ? route().current('dashboard*') : routeName === 'procurements.index' ? isProcurement : routeName === 'transactions.index' ? isTransaction && !route().current('transactions.pending') : route().current(routeName);
+                    const count = routeName === 'transactions.pending' ? pendingReceiptsCount
+                        : routeName === 'notifications.index' ? notifications?.unread_count : undefined;
+                    const contents = <><Icon aria-hidden="true" /><span>{name}</span>{count != null && <span className="op-nav-count">{count}</span>}</>;
                     return <Tooltip key={name}>
                         <TooltipTrigger asChild>
                             {pendingAction ? (

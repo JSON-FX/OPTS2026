@@ -1,12 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { Bell, CheckCheck, ExternalLink } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
 import {
     Popover,
     PopoverContent,
     PopoverTrigger,
 } from '@/Components/ui/popover';
+import { NotificationEntry } from '@/Components/Notifications/NotificationEntry';
+import { ToastAction } from '@/Components/ui/toast';
+import { useToast } from '@/Components/ui/use-toast';
 import type { AppNotification, PageProps } from '@/types';
 
 export function NotificationBell({ onViewDocument }: { onViewDocument?: (transactionId: number) => void } = {}) {
@@ -18,28 +21,46 @@ export function NotificationBell({ onViewDocument }: { onViewDocument?: (transac
     const unreadCount = notifications?.unread_count ?? 0;
     const recent = notifications?.recent ?? [];
 
-    // Subscribe to private notification channel
+    const { toast } = useToast();
+    const previous = useRef(recent.map(item => item.id));
     useEffect(() => {
-        if (!window.Echo || !auth.user) return;
-
-        try {
-            const channel = window.Echo.private(`App.Models.User.${auth.user.id}`);
-
-            let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-            channel.notification(() => {
-                clearTimeout(refreshTimer);
-                refreshTimer = setTimeout(() => {
-                    router.reload({ only: ['notifications', 'auth', 'pendingReceiptsCount', 'pendingDocuments'] });
-                }, 200);
+        const newest = recent[0];
+        if (newest && !newest.read_at && !previous.current.includes(newest.id)) {
+            toast({
+                title: 'New notification',
+                description: newest.message,
+                action: <ToastAction altText="View document" onClick={() => handleNotificationClick(newest)}>View</ToastAction>,
             });
-
-            return () => {
-                clearTimeout(refreshTimer);
-                channel.stopListening('.Illuminate\\Notifications\\Events\\BroadcastNotificationCreated');
-            };
-        } catch {
-            // Graceful degradation: if Echo is misconfigured, fall back to Inertia props
         }
+        previous.current = recent.map(item => item.id);
+    }, [recent, toast]);
+
+    useEffect(() => {
+        if (!auth.user) return;
+        let refreshTimer: ReturnType<typeof setTimeout>;
+        const refresh = () => {
+            if (document.visibilityState !== 'visible') return;
+            clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(() => {
+                router.reload({ only: ['notifications', 'auth', 'pendingReceiptsCount', 'pendingDocuments',
+                    'inbox', 'deadlines', 'reminderDays', 'serverTime'] });
+            }, 200);
+        };
+        // Recover from missed socket messages, including devices waking from sleep.
+        const poll = setInterval(refresh, window.Echo ? 300_000 : 60_000);
+        document.addEventListener('visibilitychange', refresh);
+        const name = `App.Models.User.${auth.user.id}`;
+        try {
+            window.Echo?.private(name).notification(refresh);
+        } catch {
+            // Polling remains available if the socket fails to initialize.
+        }
+        return () => {
+            clearInterval(poll);
+            clearTimeout(refreshTimer);
+            document.removeEventListener('visibilitychange', refresh);
+            window.Echo?.leave(name);
+        };
     }, [auth.user?.id]);
 
     const handleMarkAllAsRead = () => {
@@ -107,7 +128,7 @@ export function NotificationBell({ onViewDocument }: { onViewDocument?: (transac
                     )}
                 </Button>
             </PopoverTrigger>
-            <PopoverContent ref={popoverContent} className="op-live op-live-overlay op-notification-dropdown w-[390px] max-w-[calc(100vw-24px)] p-0" align="end" sideOffset={12} aria-label="Notifications" onCloseAutoFocus={(event) => {
+            <PopoverContent ref={popoverContent} className="op-live op-live-overlay op-notification-dropdown nt-bell w-[390px] max-w-[calc(100vw-24px)] p-0" align="end" sideOffset={12} aria-label="Notifications" onCloseAutoFocus={(event) => {
                 const action = actionAfterClose.current;
                 if (action) {
                     event.preventDefault();
@@ -115,38 +136,20 @@ export function NotificationBell({ onViewDocument }: { onViewDocument?: (transac
                     action();
                 }
             }}>
-                <div className="op-notification-heading flex items-center justify-between border-b px-4 py-3">
-                    <div><h2 className="font-semibold text-sm">Notifications</h2><p className="text-xs text-muted-foreground">{unreadCount === 0 ? "You're up to date" : `${unreadCount} unread`}</p></div>
-                    <Button variant="ghost" size="sm" onClick={handleMarkAllAsRead} disabled={unreadCount === 0 || pendingRead !== null}>
-                        <CheckCheck aria-hidden="true" />Mark all read
+                <div className="nt-bell-head">
+                    <h2>Notifications</h2>
+                    <Button variant="ghost" size="sm" onClick={handleMarkAllAsRead} disabled={!unreadCount || pendingRead !== null}>
+                        Mark all as read
                     </Button>
                 </div>
-                {recent.length === 0 ? (
-                    <div className="op-empty px-6 py-8 text-center"><Bell className="mx-auto mb-3 h-7 w-7 text-muted-foreground" aria-hidden="true" /><h3 className="font-semibold">No notifications yet</h3><p className="mt-2 text-sm text-muted-foreground">Document updates will appear here.</p></div>
-                ) : (
-                    <ul className="op-notification-list m-0 max-h-80 list-none overflow-y-auto p-0" aria-busy={pendingRead !== null}>
-                        {recent.map((notification) => {
-                            const actor = [notification.data.received_by_name, notification.data.completed_by_name, notification.data.endorsed_by_name].find((name): name is string => typeof name === 'string' && name.length > 0);
-                            return <li key={notification.id}><button
-                                onClick={() => handleNotificationClick(notification)}
-                                disabled={pendingRead !== null}
-                                className={`flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-accent disabled:opacity-50 ${notification.read_at ? 'is-read' : 'is-unread bg-accent'}`}
-                            >
-                                <span className="min-w-0 flex-1">
-                                    <strong className="block text-sm font-semibold leading-snug">{notification.message}</strong>
-                                    {typeof notification.data.reference_number === 'string' && <small className="mt-1 block text-xs text-muted-foreground">{notification.data.reference_number}</small>}
-                                    <small className="mt-1 block text-xs text-muted-foreground">{actor ? `${actor} · ` : ''}{notification.created_at}</small>
-                                </span>
-                                <span className="op-notification-read-state shrink-0 text-xs text-muted-foreground">{notification.read_at ? 'Read' : 'New'}</span>
-                            </button></li>;
-                        })}
-                    </ul>
-                )}
-                {!onViewDocument && <div className="border-t px-4 py-2">
-                    <Link href={route('notifications.index')} onClick={() => setIsOpen(false)} className="flex min-h-11 items-center justify-center gap-1 text-xs text-primary hover:underline">
-                        View all notifications<ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </Link>
-                </div>}
+                {!recent.length && <p className="nt-empty">No notifications yet</p>}
+                <ul aria-busy={pendingRead !== null}>
+                    {recent.map(notice => <NotificationEntry key={notice.id} notice={notice} userId={auth.user.id}
+                        now={notifications ? Date.parse(notifications.server_time) : Date.now()} open={() => handleNotificationClick(notice)} disabled={pendingRead !== null} />)}
+                </ul>
+                <Button asChild variant="ghost" className="nt-view-all">
+                    <Link href={route('notifications.index')} onClick={() => setIsOpen(false)}>View all notifications</Link>
+                </Button>
             </PopoverContent>
         </Popover>
     );

@@ -71,7 +71,27 @@ class SSOIdentityService
             return new Collection;
         }
 
-        $uuids = [];
+        $membership = $this->directoryMembership($roles);
+        if ($ssoOfficeId !== null) {
+            $membership = array_filter($membership, fn ($id) => $id === $ssoOfficeId);
+        }
+
+        return User::whereIn('sso_uuid', array_keys($membership))->get();
+    }
+
+    /** One current directory scan per reminder run, independent of the number of offices. */
+    public function reminderRecipients(): Collection
+    {
+        $membership = $this->directoryMembership(SSOService::DIRECTORY_ROLES);
+
+        return User::whereIn('sso_uuid', array_keys($membership))->where('is_active', true)
+            ->get()->groupBy(fn (User $user) => $membership[$user->sso_uuid]);
+    }
+
+    /** @return array<string, int|null> Current employee UUID to SSO office ID. */
+    private function directoryMembership(array $roles): array
+    {
+        $membership = [];
         $page = 1;
         try {
             do {
@@ -80,9 +100,8 @@ class SSOIdentityService
                     throw new SSOUnavailableException('SSO directory pagination did not finish.');
                 }
                 foreach ($response['data'] as $person) {
-                    if (in_array($person['role'], $roles, true)
-                        && ($ssoOfficeId === null || (int) ($person['office_id'] ?? 0) === (int) $ssoOfficeId)) {
-                        $uuids[] = $person['uuid'];
+                    if (in_array($person['role'], $roles, true)) {
+                        $membership[$person['uuid']] = isset($person['office_id']) ? (int) $person['office_id'] : null;
                     }
                 }
                 $page++;
@@ -90,10 +109,10 @@ class SSOIdentityService
         } catch (SSOUnavailableException $exception) {
             Log::warning('SSO recipient directory unavailable; notifications withheld.');
 
-            return new Collection;
+            return [];
         }
 
-        return User::whereIn('sso_uuid', array_unique($uuids))->get();
+        return $membership;
     }
 
     /** Current eligibility is checked before sending information to an existing subscription. */

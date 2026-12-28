@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Events\OutOfWorkflowEndorsement;
+use App\Events\TransactionAssigned;
 use App\Events\TransactionCompleted;
+use App\Events\TransactionEndorsed;
 use App\Events\TransactionReceived;
 use App\Exceptions\InvalidStateTransitionException;
+use App\Models\ActionTaken;
 use App\Models\Office;
 use App\Models\ProcurementStatusHistory;
-use App\Models\ActionTaken;
 use App\Models\Transaction;
 use App\Models\TransactionAction;
 use App\Models\User;
@@ -92,6 +94,8 @@ class EndorsementService
                 'endorsed_at' => now(),
                 'received_at' => null,
             ]);
+
+            event(new TransactionEndorsed($action));
 
             // Fire out-of-workflow event if applicable (Story 3.8)
             if ($isOutOfWorkflow) {
@@ -284,6 +288,7 @@ class EndorsementService
         // Fire received event for notification (Story 4.2.1)
         $action->load(['transaction', 'fromOffice', 'toOffice']);
         event(new TransactionReceived($action));
+        event(new TransactionAssigned($transaction->id, $user->id));
 
         return $action;
     }

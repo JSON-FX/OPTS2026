@@ -24,6 +24,12 @@ Route::middleware('auth')->group(function () {
     // Notifications (Story 3.8)
     Route::get('/notifications', [\App\Http\Controllers\NotificationController::class, 'index'])
         ->name('notifications.index');
+    Route::put('/notifications/reminders', [\App\Http\Controllers\NotificationController::class, 'reminders'])
+        ->name('notifications.reminders');
+    Route::post('/notifications/bulk', [\App\Http\Controllers\NotificationController::class, 'bulk'])
+        ->name('notifications.bulk');
+    Route::post('/notifications/{id}/unread', [\App\Http\Controllers\NotificationController::class, 'markAsUnread'])
+        ->name('notifications.markAsUnread');
     Route::post('/notifications/{id}/read', [\App\Http\Controllers\NotificationController::class, 'markAsRead'])
         ->name('notifications.markAsRead');
     Route::post('/notifications/read-all', [\App\Http\Controllers\NotificationController::class, 'markAllAsRead'])

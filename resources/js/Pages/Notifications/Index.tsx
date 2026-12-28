@@ -1,325 +1,190 @@
-import { useState } from 'react';
-import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, router } from '@inertiajs/react';
-import { AlertTriangle, Bell, Check, CheckCheck, CheckCircle, Clock, Inbox, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Head, router, usePage } from '@inertiajs/react';
+import { Ellipsis, Trash2 } from 'lucide-react';
+import DashboardLayout from '@/Layouts/DashboardLayout';
+import { NotificationEntry } from '@/Components/Notifications/NotificationEntry';
+import { dayOf, fmt, relativeDate } from '@/Components/Notifications/dates';
 import { Button } from '@/Components/ui/button';
+import { Switch } from '@/Components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/Components/ui/tabs';
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/Components/ui/select';
+    DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/Components/ui/dropdown-menu';
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+    AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/Components/ui/alert-dialog';
+import { useToast } from '@/Components/ui/use-toast';
+import type { AppNotification, NotificationDocument, PageProps } from '@/types';
+import { DeadlinePanel, DeadlineSheet } from './Deadlines';
+import DocumentDetails from './DocumentDetails';
 
-interface NotificationItem {
-    id: string;
-    type: string;
-    message: string;
-    read_at: string | null;
-    created_at: string;
-    created_at_raw: string;
-    data: Record<string, unknown>;
-}
-
-interface PaginatedNotifications {
-    data: NotificationItem[];
-    current_page: number;
-    last_page: number;
-    per_page: number;
-    total: number;
-    from: number;
-    to: number;
-    links: { url: string | null; label: string; active: boolean }[];
-}
-
-interface Filters {
-    type: string;
-    status: string;
-}
+const categories = [
+    ['all', 'All'], ['endorsed', 'My office'], ['assigned', 'Assigned to me'], ['deadlines', 'Due dates'],
+];
+const otherTypes = [
+    ['received', 'Received'], ['completed', 'Completed'], ['overdue', 'Overdue'], ['out_of_workflow', 'Outside workflow'],
+];
 
 interface Props {
-    notifications: PaginatedNotifications;
-    filters: Filters;
+    inbox: {
+        data: AppNotification[];
+        current_page: number;
+        last_page: number;
+        total: number;
+    };
+    filters: { type: string; status: string };
+    deadlines: NotificationDocument[];
+    reminderDays: number;
+    serverTime: string;
 }
 
-function getNotificationIcon(type: string) {
-    switch (type) {
-        case 'out_of_workflow':
-            return <AlertTriangle className="h-5 w-5 text-amber-500" />;
-        case 'received':
-            return <Inbox className="h-5 w-5 text-blue-500" />;
-        case 'overdue':
-            return <Clock className="h-5 w-5 text-red-500" />;
-        case 'completed':
-            return <CheckCircle className="h-5 w-5 text-green-500" />;
-        default:
-            return <Bell className="h-5 w-5 text-gray-400" />;
+export default function Index({ inbox, filters, deadlines, reminderDays, serverTime }: Props) {
+    const { auth: { user }, notifications } = usePage<PageProps>().props;
+    const heading = useRef<HTMLHeadingElement>(null);
+    const lastFocus = useRef<HTMLElement | null>(null);
+    const [detail, setDetail] = useState<NotificationDocument | null>(null);
+    const [selection, setSelection] = useState<string[] | null>(null);
+    const [busy, setBusy] = useState(false);
+    const { toast } = useToast();
+    const now = Date.parse(serverTime);
+    const unread = notifications?.unread_count ?? 0;
+    const onlyUnread = filters.status === 'unread';
+    const tab = categories.some(([key]) => key === filters.type) ? filters.type : 'all';
+    const extra = otherTypes.find(([key]) => key === filters.type)?.[1];
+    const groups = new Map<number, AppNotification[]>();
+    for (const notice of inbox.data) {
+        const day = dayOf(Date.parse(notice.created_at_raw));
+        if (!groups.has(day)) groups.set(day, []);
+        groups.get(day)!.push(notice);
     }
-}
 
-export default function Index({ notifications, filters }: Props) {
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-
-    const handleFilterChange = (key: string, value: string) => {
-        router.get(route('notifications.index'), {
-            ...filters,
-            [key]: value,
-        }, {
-            preserveState: true,
-            preserveScroll: true,
+    const visit = (type: string, status: string, page = 1) => {
+        setSelection(null);
+        router.get(route('notifications.index'), { type, status, page }, {
+            preserveState: true, replace: true, only: ['filters', 'inbox', 'notifications', 'serverTime', 'auth'],
         });
     };
-
-    const handleMarkAsRead = (id: string) => {
-        router.post(route('notifications.markAsRead', id), {}, {
-            preserveScroll: true,
+    const post = (url: string, body = {}) => {
+        setBusy(true);
+        router.post(url, body, {
+            preserveScroll: true, onFinish: () => setBusy(false), onSuccess: () => setSelection(null),
         });
     };
-
-    const handleMarkAllAsRead = () => {
-        router.post(route('notifications.markAllAsRead'), {}, {
-            preserveScroll: true,
+    const toggle = (notice: AppNotification) => post(route(notice.read_at ? 'notifications.markAsUnread' : 'notifications.markAsRead', notice.id));
+    const view = (doc: NotificationDocument) => {
+        lastFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setDetail(doc);
+    };
+    const close = () => {
+        setDetail(null);
+        requestAnimationFrame(() => {
+            const target = lastFocus.current;
+            if (target?.isConnected && target !== document.body) target.focus({ preventScroll: true });
+            else heading.current?.focus({ preventScroll: true });
         });
     };
-
-    const handleDelete = (id: string) => {
-        router.delete(route('notifications.destroy', id), {
-            preserveScroll: true,
-        });
-        setSelectedIds((prev) => {
-            const next = new Set(prev);
-            next.delete(id);
-            return next;
-        });
+    const open = (notice: AppNotification) => {
+        if (selection) {
+            setSelection(selection.includes(notice.id) ? selection.filter(id => id !== notice.id) : [...selection, notice.id]);
+            return;
+        }
+        if (!notice.read_at) toggle(notice);
+        if (notice.document) view(notice.document);
+        else toast({ description: 'This document is no longer available.' });
     };
-
-    const toggleSelect = (id: string) => {
-        setSelectedIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(id)) {
-                next.delete(id);
-            } else {
-                next.add(id);
-            }
-            return next;
-        });
+    const calendar = {
+        docs: deadlines, now, lead: reminderDays, view,
+        setLead: (days: number) => router.put(route('notifications.reminders'), { days }, { preserveScroll: true }),
     };
+    const filtered = filters.type !== 'all' || filters.status !== 'all';
 
-    const handleBulkMarkAsRead = () => {
-        selectedIds.forEach((id) => {
-            router.post(route('notifications.markAsRead', id), {}, {
-                preserveScroll: true,
-            });
-        });
-        setSelectedIds(new Set());
-    };
-
-    const handleBulkDelete = () => {
-        selectedIds.forEach((id) => {
-            router.delete(route('notifications.destroy', id), {
-                preserveScroll: true,
-            });
-        });
-        setSelectedIds(new Set());
-    };
-
-    return (
-        <AuthenticatedLayout
-            header={
-                <h2 className="text-xl font-semibold leading-tight text-gray-800">
-                    Notifications
-                </h2>
-            }
-        >
-            <Head title="Notifications" />
-
-            <div className="py-12">
-                <div className="mx-auto max-w-4xl sm:px-6 lg:px-8 space-y-6">
-                    {/* Filters and Actions */}
-                    <div className="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                        <div className="p-4 flex flex-wrap items-center justify-between gap-4">
-                            <div className="flex items-center gap-3">
-                                <Select
-                                    value={filters.type}
-                                    onValueChange={(v) => handleFilterChange('type', v)}
-                                >
-                                    <SelectTrigger className="w-[180px]">
-                                        <SelectValue placeholder="Filter by type" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Types</SelectItem>
-                                        <SelectItem value="out_of_workflow">Out of Workflow</SelectItem>
-                                        <SelectItem value="received">Received</SelectItem>
-                                        <SelectItem value="overdue">Overdue</SelectItem>
-                                        <SelectItem value="completed">Completed</SelectItem>
-                                    </SelectContent>
-                                </Select>
-
-                                <Select
-                                    value={filters.status}
-                                    onValueChange={(v) => handleFilterChange('status', v)}
-                                >
-                                    <SelectTrigger className="w-[180px]">
-                                        <SelectValue placeholder="Filter by status" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All</SelectItem>
-                                        <SelectItem value="unread">Unread</SelectItem>
-                                        <SelectItem value="read">Read</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                                {selectedIds.size > 0 && (
-                                    <>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={handleBulkMarkAsRead}
-                                        >
-                                            <Check className="mr-1 h-4 w-4" />
-                                            Mark Selected Read ({selectedIds.size})
-                                        </Button>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={handleBulkDelete}
-                                        >
-                                            <Trash2 className="mr-1 h-4 w-4" />
-                                            Delete Selected ({selectedIds.size})
-                                        </Button>
-                                    </>
-                                )}
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={handleMarkAllAsRead}
-                                >
-                                    <CheckCheck className="mr-1 h-4 w-4" />
-                                    Mark All Read
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Notification List */}
-                    <div className="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                        {notifications.data.length === 0 ? (
-                            <div className="py-16 text-center text-gray-500">
-                                <Bell className="mx-auto h-12 w-12 text-gray-300 mb-4" />
-                                <p className="text-lg font-medium">No notifications</p>
-                                <p className="text-sm mt-1">You're all caught up.</p>
-                            </div>
-                        ) : (
-                            <div className="divide-y">
-                                {notifications.data.map((notification) => (
-                                    <div
-                                        key={notification.id}
-                                        className={`flex items-start gap-4 px-6 py-4 ${
-                                            !notification.read_at ? 'bg-blue-50/50' : ''
-                                        }`}
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            checked={selectedIds.has(notification.id)}
-                                            onChange={() => toggleSelect(notification.id)}
-                                            className="mt-1 rounded border-gray-300"
-                                        />
-                                        <div className="mt-0.5">
-                                            {getNotificationIcon(notification.type)}
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <p className={`text-sm leading-snug ${
-                                                !notification.read_at ? 'font-medium text-gray-900' : 'text-gray-600'
-                                            }`}>
-                                                {notification.message}
-                                            </p>
-                                            <div className="flex items-center gap-2 mt-1">
-                                                <span className="text-xs text-gray-400">
-                                                    {notification.created_at}
-                                                </span>
-                                                {notification.type === 'out_of_workflow' && (
-                                                    <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                                                        Out of Workflow
-                                                    </span>
-                                                )}
-                                                {notification.type === 'received' && (
-                                                    <span className="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">
-                                                        Received
-                                                    </span>
-                                                )}
-                                                {notification.type === 'overdue' && (
-                                                    <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">
-                                                        Overdue
-                                                    </span>
-                                                )}
-                                                {notification.type === 'completed' && (
-                                                    <span className="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
-                                                        Completed
-                                                    </span>
-                                                )}
-                                                {!notification.read_at && (
-                                                    <span className="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">
-                                                        Unread
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center gap-1">
-                                            {!notification.read_at && (
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="h-8 w-8"
-                                                    onClick={() => handleMarkAsRead(notification.id)}
-                                                    title="Mark as read"
-                                                >
-                                                    <Check className="h-4 w-4" />
-                                                </Button>
-                                            )}
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-8 w-8 text-gray-400 hover:text-red-500"
-                                                onClick={() => handleDelete(notification.id)}
-                                                title="Delete"
-                                            >
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Pagination */}
-                    {notifications.last_page > 1 && (
-                        <div className="flex items-center justify-between">
-                            <p className="text-sm text-gray-500">
-                                Showing {notifications.from} to {notifications.to} of {notifications.total} notifications
-                            </p>
-                            <div className="flex items-center gap-1">
-                                {notifications.links.map((link, i) => (
-                                    <Button
-                                        key={i}
-                                        variant={link.active ? 'default' : 'outline'}
-                                        size="sm"
-                                        disabled={!link.url}
-                                        onClick={() => {
-                                            if (link.url) {
-                                                router.get(link.url, {}, { preserveState: true });
-                                            }
-                                        }}
-                                        dangerouslySetInnerHTML={{ __html: link.label }}
-                                    />
-                                ))}
-                            </div>
-                        </div>
-                    )}
+    return <DashboardLayout title="Notifications" mainId="notifications-main" rootClassName="nt-root">
+        <Head title="Notifications" />
+        <main id="notifications-main" className="op-main" tabIndex={-1}>
+            <div className="op-page-head">
+                <div>
+                    <h1 ref={heading} tabIndex={-1}>Notifications</h1>
+                    <p><span className="nt-person">{user.name} · </span>{user.office?.name ?? 'No assigned office'}
+                        <span className="nt-date"><span> · </span>{fmt(now, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</span>
+                    </p>
+                </div>
+                <div className="nt-actions">
+                    <Button variant="outline" onClick={() => post(route('notifications.markAllAsRead'))} disabled={!unread || busy}>Mark all as read</Button>
+                    <DeadlineSheet {...calendar} />
                 </div>
             </div>
-        </AuthenticatedLayout>
-    );
+            <div className="nt-columns">
+                <section aria-label="Notification inbox" className="nt-panel nt-inbox" aria-busy={busy}>
+                    <Tabs activationMode="manual" value={tab} onValueChange={value => visit(value, filters.status)}>
+                        <div className="nt-filters">
+                            <TabsList data-slot="tabs-list" aria-label="Notification type">
+                                {categories.map(([key, label]) => <TabsTrigger data-slot="tabs-trigger" value={key} key={key}>{label}</TabsTrigger>)}
+                            </TabsList>
+                            <div className="nt-tools">
+                                <label className="nt-only">
+                                    <Switch checked={onlyUnread} onCheckedChange={checked => visit(filters.type, checked ? 'unread' : 'all')} aria-label="Unread only" />
+                                    Unread only
+                                </label>
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More notification options"><Ellipsis /></Button></DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end" className="op-live-overlay nt-options">
+                                        <DropdownMenuItem disabled={!inbox.data.length} onSelect={() => setSelection(selection ? null : [])}>{selection ? 'Cancel selection' : 'Select notifications'}</DropdownMenuItem>
+                                        <DropdownMenuItem onSelect={() => visit(filters.type, filters.status === 'read' ? 'all' : 'read')}>{filters.status === 'read' ? 'Show read and unread' : 'Read only'}</DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuLabel>More filters</DropdownMenuLabel>
+                                        {otherTypes.map(([key, label]) => <DropdownMenuItem key={key} onSelect={() => visit(key, filters.status)}>{label}</DropdownMenuItem>)}
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
+                        </div>
+                        {(extra || filters.status === 'read') && <div className="nt-bar">
+                            <strong>{[extra, filters.status === 'read' && 'Read only'].filter(Boolean).join(' · ')}</strong>
+                            <Button variant="link" onClick={() => visit('all', 'all')}>Clear filters</Button>
+                        </div>}
+                        {selection && <div className="nt-bar">
+                            <strong>{selection.length} selected</strong>
+                            <Button variant="ghost" onClick={() => setSelection(inbox.data.map(n => n.id))}>Select page</Button>
+                            <Button variant="ghost" disabled={!selection.length || busy} onClick={() => post(route('notifications.bulk'), { action: 'read', ids: selection })}>Mark read</Button>
+                            <AlertDialog>
+                                <AlertDialogTrigger asChild><Button variant="ghost" size="icon" disabled={!selection.length || busy} aria-label="Delete selected"><Trash2 /></Button></AlertDialogTrigger>
+                                <AlertDialogContent className="op-live-overlay">
+                                    <AlertDialogHeader>
+                                        <AlertDialogTitle>Delete selected notifications?</AlertDialogTitle>
+                                        <AlertDialogDescription>This removes {selection.length} {selection.length === 1 ? 'notification' : 'notifications'} from your inbox. Documents stay in OPTS.</AlertDialogDescription>
+                                    </AlertDialogHeader>
+                                    <AlertDialogFooter>
+                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                        <AlertDialogAction onClick={() => post(route('notifications.bulk'), { action: 'delete', ids: selection })}>Delete</AlertDialogAction>
+                                    </AlertDialogFooter>
+                                </AlertDialogContent>
+                            </AlertDialog>
+                            <Button variant="ghost" onClick={() => setSelection(null)}>Cancel</Button>
+                        </div>}
+                        <TabsContent className="mt-0" value={tab}>
+                            {[...groups].map(([day, notices]) => <section className="nt-group" key={day}>
+                                <h2>{relativeDate(day, now)}</h2>
+                                <ul>{notices.map(notice => <NotificationEntry key={notice.id} notice={notice}
+                                    userId={user.id} now={now} disabled={busy} open={() => open(notice)}
+                                    selected={selection?.includes(notice.id)} toggle={() => toggle(notice)} />)}</ul>
+                            </section>)}
+                            {!inbox.data.length && <div className="nt-empty" role="status">
+                                <h3>{onlyUnread && !unread ? 'You’re all caught up' : filtered ? 'No matching notifications' : 'No notifications yet'}</h3>
+                                <p>{filtered ? 'Try another filter or view all notifications.' : 'Office endorsements, assignments and due dates will appear here.'}</p>
+                                {filtered && <Button variant="outline" onClick={() => visit('all', 'all')}>View all notifications</Button>}
+                            </div>}
+                        </TabsContent>
+                    </Tabs>
+                    {inbox.last_page > 1 && <nav className="nt-bar" aria-label="Inbox pages">
+                        <Button variant="outline" disabled={inbox.current_page === 1} onClick={() => visit(filters.type, filters.status, inbox.current_page - 1)}>Previous</Button>
+                        <span>Page {inbox.current_page} of {inbox.last_page}</span>
+                        <Button variant="outline" disabled={inbox.current_page === inbox.last_page} onClick={() => visit(filters.type, filters.status, inbox.current_page + 1)}>Next</Button>
+                    </nav>}
+                </section>
+                <DeadlinePanel {...calendar} />
+            </div>
+            <footer className="op-page-footer"><span>Local Government of Quezon, Bukidnon</span><span>Philippine time</span></footer>
+        </main>
+        {detail && <DocumentDetails doc={detail} userId={user.id} now={now} close={close} />}
+    </DashboardLayout>;
 }

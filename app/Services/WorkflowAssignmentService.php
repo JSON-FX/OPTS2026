@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Events\TransactionAssigned;
 use App\Exceptions\NoActiveWorkflowException;
 use App\Models\Transaction;
 use App\Models\User;
@@ -79,6 +80,9 @@ class WorkflowAssignmentService
                 'received_at' => now(),
             ]);
             $transaction->unsetRelations();
+            if ($transaction->current_user_id && $transaction->wasChanged('current_user_id')) {
+                event(new TransactionAssigned($transaction->id, $transaction->current_user_id));
+            }
         });
     }
 

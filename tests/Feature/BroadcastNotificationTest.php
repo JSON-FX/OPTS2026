@@ -17,6 +17,7 @@ use App\Notifications\OutOfWorkflowNotification;
 use App\Notifications\TransactionCompletedNotification;
 use App\Notifications\TransactionOverdueNotification;
 use App\Notifications\TransactionReceivedNotification;
+use App\Notifications\WorkflowNotification;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Broadcast;
@@ -285,12 +286,15 @@ class BroadcastNotificationTest extends TestCase
             new TransactionCompletedNotification($setup['transaction'], $setup['receiver']),
             new TransactionOverdueNotification($setup['transaction'], 3),
             new OutOfWorkflowNotification($action, $setup['office1']),
+            WorkflowNotification::endorsed($action),
+            WorkflowNotification::assigned($setup['transaction'], now()->addDay()),
+            WorkflowNotification::reminder($setup['transaction'], now()->addDay()),
         ];
         foreach ($notifications as $notification) {
             $setup['receiver']->notify($notification);
         }
 
-        \Illuminate\Support\Facades\Queue::assertPushed(\Illuminate\Broadcasting\BroadcastEvent::class, 4);
+        \Illuminate\Support\Facades\Queue::assertPushed(\Illuminate\Broadcasting\BroadcastEvent::class, count($notifications));
         foreach (\Illuminate\Support\Facades\Queue::pushed(\Illuminate\Broadcasting\BroadcastEvent::class) as $queued) {
             // Simulate a delayed worker after a grant has been revoked.
             $job = unserialize(serialize($queued));
@@ -298,7 +302,7 @@ class BroadcastNotificationTest extends TestCase
             $this->assertSame(['refresh' => true], $job->event->data);
         }
         $stored = $setup['receiver']->notifications()->get();
-        $this->assertCount(4, $stored);
+        $this->assertCount(count($notifications), $stored);
         foreach ($stored as $notification) {
             $this->assertSame($setup['transaction']->id, $notification->data['transaction_id']);
             $this->assertArrayHasKey('message', $notification->data);

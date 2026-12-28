@@ -18,8 +18,13 @@ class NotifyTransactionReceived
         $action = $event->action;
         $toOfficeId = $action->to_office_id;
 
-        // Notify all users assigned to the receiving office
-        $officeUsers = $this->identities->eligibleRecipients(officeId: $toOfficeId);
+        if (! $toOfficeId) {
+            return;
+        }
+        // The new holder receives a personal assignment instead of a second receipt alert.
+        $officeUsers = $this->identities->eligibleRecipients(officeId: $toOfficeId)
+            ->where('is_active', true)
+            ->reject(fn ($user) => $user->id === $action->transaction->current_user_id);
         Notification::send($officeUsers, new TransactionReceivedNotification($action));
     }
 }

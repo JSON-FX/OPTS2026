@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Transaction;
 use App\Services\ConnectPilotHost;
+use App\Services\NotificationInbox;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Middleware;
@@ -89,44 +90,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
             ],
-            'notifications' => fn () => $this->notifications($request),
-        ];
-    }
-
-    private function notifications(Request $request): array
-    {
-        $user = $request->user();
-        if (! $user) {
-            return ['unread_count' => 0, 'recent' => []];
-        }
-
-        $recent = $user->notifications()->take(10)->get();
-        $transactions = Transaction::query()
-            ->whereIn('id', $recent->map(fn ($notice) => $notice->data['transaction_id'] ?? null)->filter())
-            ->whereHas('procurement')
-            ->with(['purchaseRequest:id,transaction_id', 'purchaseOrder:id,transaction_id', 'voucher:id,transaction_id'])
-            ->get()->keyBy('id');
-
-        return [
-            'unread_count' => $user->unreadNotifications()->count(),
-            'recent' => $recent->map(function ($notice) use ($transactions) {
-                $transaction = $transactions->get($notice->data['transaction_id'] ?? null);
-                [$routeName, $entityId] = match ($transaction?->category) {
-                    'PR' => ['purchase-requests.show', $transaction->purchaseRequest?->id],
-                    'PO' => ['purchase-orders.show', $transaction->purchaseOrder?->id],
-                    'VCH' => ['vouchers.show', $transaction->voucher?->id],
-                    default => [null, null],
-                };
-
-                return [
-                    'id' => $notice->id,
-                    'type' => $notice->data['type'] ?? 'general',
-                    'message' => $notice->data['message'] ?? '',
-                    'read_at' => $notice->read_at?->toISOString(),
-                    'created_at' => $notice->created_at->diffForHumans(),
-                    'data' => [...$notice->data, 'document_url' => $entityId ? route($routeName, $entityId) : null],
-                ];
-            }),
+            'notifications' => fn () => app(NotificationInbox::class)->bell($request->user()),
         ];
     }
 }
