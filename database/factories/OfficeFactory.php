@@ -19,7 +19,8 @@ class OfficeFactory extends Factory
         return [
             'name' => $this->faker->unique()->company.' Office',
             'type' => $this->faker->randomElement(['Administrative', 'Executive', 'Financial']),
-            'abbreviation' => strtoupper($this->faker->unique()->lexify('???')),
+            // Keep generated codes distinct from named office fixtures such as MBO.
+            'abbreviation' => $this->faker->unique()->numerify('TST-#####'),
             'is_active' => true,
             'sso_id' => $this->faker->unique()->numberBetween(1000, 100000000),
         ];

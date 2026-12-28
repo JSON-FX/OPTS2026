@@ -1,7 +1,7 @@
 # Implementation Report — automatic document references
 
-Plan: `.claude/plans/automatic-document-references.md`  
-Branch: `codex/sso-directory-integration`  
+Plan: `.claude/plans/automatic-document-references.md`\
+Branch: `codex/sso-directory-integration`\
 Status: COMPLETE (local app and catalog; no commit/push requested)
 
 ## Delivered

@@ -1,7 +1,7 @@
 # Implementation Report — OPTS subworkflows with matching timelines
 
-**Plan**: `.claude/plans/subworkflows-matching-timelines.md`  
-**Branch**: `codex/sso-directory-integration`  
+**Plan**: `.claude/plans/subworkflows-matching-timelines.md`\
+**Branch**: `codex/sso-directory-integration`\
 **Status**: COMPLETE
 
 ## Summary

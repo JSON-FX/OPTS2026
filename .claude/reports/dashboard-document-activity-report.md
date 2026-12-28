@@ -1,7 +1,7 @@
 # Dashboard document activity
 
-**Plan:** `.claude/plans/dashboard-document-activity.md`  
-**Branch:** `codex/sso-directory-integration`  
+**Plan:** `.claude/plans/dashboard-document-activity.md`\
+**Branch:** `codex/sso-directory-integration`\
 **Status:** COMPLETE — integrated and running in the local OPTS container.
 
 ## Summary
