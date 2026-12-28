@@ -29,6 +29,10 @@ export interface NotificationDocument {
     holder_id: number | null;
     received_at: string | null;
     due_at: string | null;
+    deadline_kind: 'step' | 'substep' | 'overall' | 'combined' | null;
+    deadline_office: string | null;
+    main_office: string | null;
+    overall_due_at: string | null;
     step: string;
     step_id: number | null;
     substep_id: number | null;
@@ -51,7 +55,7 @@ export interface AppNotification {
     created_at: string;
     created_at_raw: string;
     document: NotificationDocument | null;
-    target: Pick<NotificationDocument, 'due_at' | 'holder_id' | 'step' | 'step_id' | 'substep_id'> | null;
+    target: Pick<NotificationDocument, 'due_at' | 'holder_id' | 'step' | 'step_id' | 'substep_id' | 'deadline_kind' | 'deadline_office'> | null;
     data: Record<string, unknown>;
 }
 

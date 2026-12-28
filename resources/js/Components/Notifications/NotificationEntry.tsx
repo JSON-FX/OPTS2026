@@ -16,14 +16,20 @@ function describe(notice: AppNotification, now: number, userId: number) {
                 doc && doc.holder_id !== userId ? 'Assignment ended' :
                 when ? doc?.step + ' · Due ' + when : notice.document?.status ?? 'Personal assignment'] as const;
         case 'due_soon': {
-            // A previous handoff or a finished target must not sound like a new deadline.
-            if (!due || !doc || doc.step_id !== data.step_id || doc.substep_id !== data.substep_id || doc.due_at !== data.due_at) {
+            // The server matches the original target across handoffs and returns.
+            if (!due || !doc) {
                 const original = typeof data.due_at === 'string' ? Date.parse(data.due_at) : null;
-                return [Clock3, 'deadline', 'Workflow reminder', original ? 'Original target · ' + shortDate(original) + ' at ' + clock(original) : message] as const;
+                const title = typeof data.deadline_label === 'string' && data.deadline_kind !== 'step'
+                    ? data.deadline_label : 'Workflow reminder';
+                return [Clock3, 'deadline', title, original ? 'Original target · ' + shortDate(original) + ' at ' + clock(original) : message] as const;
             }
             const label = relativeDate(due, now);
-            const status = due <= now ? ' overdue' : ' due ' + (['Today', 'Tomorrow'].includes(label) ? label.toLowerCase() : shortDate(due));
-            return [Clock3, 'deadline', doc.step + status, when + ' · ' + (doc.holder_id === userId ? 'Assigned to you' : 'Your office')] as const;
+            const overall = doc.deadline_kind === 'overall' || doc.deadline_kind === 'combined';
+            const status = due <= now ? ' overdue' : overall ? ' · ' + label
+                : ' due ' + (['Today', 'Tomorrow'].includes(label) ? label.toLowerCase() : shortDate(due));
+            const recipient = doc.deadline_kind !== 'step' && doc.deadline_office ? doc.deadline_office
+                : doc.holder_id === userId ? 'Assigned to you' : 'Your office';
+            return [Clock3, 'deadline', doc.step + status, when + ' · ' + recipient] as const;
         }
         case 'received':
             return [Inbox, 'office', 'Document received', data.received_by_name ? 'Received by ' + data.received_by_name : message] as const;

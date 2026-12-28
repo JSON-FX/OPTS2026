@@ -18,6 +18,7 @@ use App\Notifications\TransactionCompletedNotification;
 use App\Notifications\TransactionOverdueNotification;
 use App\Notifications\TransactionReceivedNotification;
 use App\Notifications\WorkflowNotification;
+use App\Services\WorkflowDeadlines;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Broadcast;
@@ -288,7 +289,7 @@ class BroadcastNotificationTest extends TestCase
             new OutOfWorkflowNotification($action, $setup['office1']),
             WorkflowNotification::endorsed($action),
             WorkflowNotification::assigned($setup['transaction'], now()->addDay()),
-            WorkflowNotification::reminder($setup['transaction'], now()->addDay()),
+            WorkflowNotification::reminder($setup['transaction'], app(WorkflowDeadlines::class)->current($setup['transaction'])),
         ];
         foreach ($notifications as $notification) {
             $setup['receiver']->notify($notification);

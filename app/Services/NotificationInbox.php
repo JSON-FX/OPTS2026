@@ -13,7 +13,7 @@ class NotificationInbox
 {
     private const LINKS = ['purchaseRequest:id,transaction_id', 'purchaseOrder:id,transaction_id', 'voucher:id,transaction_id'];
 
-    private const TARGET = [...WorkflowDeadlines::RELATIONS, 'currentStep.actionTaken', 'currentSubstep.actionTaken'];
+    private const TARGET = [...WorkflowDeadlines::RELATIONS, 'currentStep.actionTaken'];
 
     private const DETAILS = ['currentUser:id,name', 'recentActions'];
 
@@ -42,8 +42,14 @@ class NotificationInbox
         return $notifications->map(function ($notice) use ($transactions, $details) {
             $transaction = $transactions->get($notice->data['transaction_id'] ?? null);
             $type = $notice->data['type'] ?? 'general';
-            $target = $transaction && in_array($type, ['assigned', 'due_soon'], true)
-                ? $this->target($transaction) : null;
+            $deadline = null;
+            if ($transaction && $type === 'due_soon') {
+                $deadline = collect($this->deadlines->targets($transaction))
+                    ->first(fn (WorkflowDeadline $item) => $item->matches($notice->data));
+            }
+
+            $target = $transaction && ($type === 'assigned' || $deadline)
+                ? $this->target($transaction, $deadline) : null;
 
             // Resolve links from live entity IDs only, never a saved URL or the transaction ID.
             return [
@@ -59,7 +65,7 @@ class NotificationInbox
                     'purpose' => $transaction?->procurement?->purpose,
                     'document_url' => $transaction ? $this->dashboard->documentUrl($transaction) : null,
                 ],
-                'document' => $details && $transaction ? $this->document($transaction) : null,
+                'document' => $details && $transaction ? $this->document($transaction, $deadline) : null,
             ];
         });
     }
@@ -73,34 +79,46 @@ class NotificationInbox
         $now = now(WorkflowDeadlines::TIMEZONE);
         $end = $now->copy()->startOfDay()->addDays(7);
 
-        $upcoming = $this->deadlines->candidates()->where('current_office_id', $user->office_id)
-            ->get()->filter(function ($transaction) use ($now, $end) {
-                $due = $this->deadlines->dueAt($transaction);
+        $transactions = $this->deadlines->candidates($user->office_id)->get();
+        $upcoming = [];
+        foreach ($transactions as $transaction) {
+            foreach ($this->deadlines->targets($transaction) as $target) {
+                if ($target->office->id === $user->office_id && $target->due->gt($now) && $target->due->lt($end)) {
+                    $upcoming[$transaction->id][] = $target;
+                }
+            }
+        }
 
-                return $due && $due->gt($now) && $due->lt($end);
-            });
-        $upcoming->load([...self::LINKS, ...self::DETAILS, 'currentStep.actionTaken', 'currentSubstep.actionTaken']);
-
-        return $upcoming->map(fn ($transaction) => $this->document($transaction))
-            ->sortBy('due_at')->values()->all();
+        return $transactions->only(array_keys($upcoming))
+            ->loadMissing([...self::LINKS, ...self::DETAILS, 'currentStep.actionTaken'])
+            ->flatMap(fn ($transaction) => array_map(
+                fn ($target) => $this->document($transaction, $target),
+                $upcoming[$transaction->id]
+            ))->sortBy('due_at')->values()->all();
     }
 
-    private function target(Transaction $transaction): array
+    private function target(Transaction $transaction, ?WorkflowDeadline $deadline = null): array
     {
-        $step = $transaction->currentSubstep ?? $transaction->currentStep;
+        $deadline ??= $this->deadlines->current($transaction);
 
         return [
             'holder_id' => $transaction->current_user_id,
-            'due_at' => $this->deadlines->dueAt($transaction)?->toISOString(),
-            'step' => $step?->actionTaken?->description ?? 'Workflow step',
+            'due_at' => $deadline?->due->toISOString(),
+            'step' => $deadline && $deadline->kind() !== 'step'
+                ? $deadline->label()
+                : ($transaction->currentStep?->actionTaken?->description ?? 'Workflow step'),
             'step_id' => $transaction->current_step_id,
-            'substep_id' => $transaction->current_substep_id,
+            'substep_id' => $deadline?->substep?->id,
+            'deadline_kind' => $deadline?->kind(),
+            'deadline_office' => $deadline?->office->name,
         ];
     }
 
-    private function document(Transaction $transaction): array
+    private function document(Transaction $transaction, ?WorkflowDeadline $deadline = null): array
     {
-        $step = $transaction->currentSubstep ?? $transaction->currentStep;
+        $deadline ??= $this->deadlines->current($transaction);
+        $step = $deadline?->overall ? $transaction->currentStep : ($transaction->currentSubstep ?? $transaction->currentStep);
+        $overall = $transaction->current_substep_id ? $this->deadlines->overall($transaction) : null;
 
         return [
             'id' => $transaction->id,
@@ -111,7 +129,9 @@ class NotificationInbox
             'office' => $transaction->currentOffice?->name,
             'holder' => $transaction->currentUser?->name,
             'received_at' => $transaction->received_at?->toISOString(),
-            ...$this->target($transaction),
+            ...$this->target($transaction, $deadline),
+            'main_office' => $overall?->office->name,
+            'overall_due_at' => $overall?->due->toISOString(),
             'target_days' => $step?->expected_days,
             'url' => $this->dashboard->documentUrl($transaction),
             'history' => $transaction->recentActions->reverse()->values()->map(fn (TransactionAction $action) => [

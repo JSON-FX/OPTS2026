@@ -7,6 +7,8 @@ namespace App\Notifications;
 use App\Models\Transaction;
 use App\Models\TransactionAction;
 use App\Notifications\Concerns\BroadcastsInvalidation;
+use App\Services\WorkflowDeadline;
+use App\Services\WorkflowDeadlines;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
@@ -41,15 +43,21 @@ class WorkflowNotification extends Notification implements ShouldBroadcast
         ]);
     }
 
-    public static function reminder(Transaction $transaction, Carbon $due): self
+    public static function reminder(Transaction $transaction, WorkflowDeadline $target): self
     {
+        $label = $target->label();
+        $when = $target->due->copy()->setTimezone(WorkflowDeadlines::TIMEZONE)->format('M j \a\t g:i A');
+
         return new self([
             ...self::document($transaction),
             'type' => 'due_soon',
-            'message' => "The workflow deadline for {$transaction->reference_number} is approaching.",
-            'due_at' => $due->toISOString(),
-            'step_id' => $transaction->current_step_id,
-            'substep_id' => $transaction->current_substep_id,
+            'message' => "{$transaction->reference_number} · {$label} · {$when}",
+            'office_id' => $target->office->id,
+            'deadline_kind' => $target->kind(),
+            'deadline_label' => $label,
+            'due_at' => $target->due->toISOString(),
+            'step_id' => $target->step->id,
+            'substep_id' => $target->substep?->id,
         ]);
     }
 

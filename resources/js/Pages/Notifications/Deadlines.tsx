@@ -41,14 +41,14 @@ function Week({ docs, now, lead, setLead, view }: DeadlineProps) {
       </div>
     </div>
     <ul className="nt-due-list">{visible.map(({ doc, at }) =>
-      <li key={doc.id}>
+      <li key={doc.id + '-' + doc.deadline_kind + '-' + doc.due_at}>
         <Button data-slot="button" className="nt-due" variant="ghost" onClick={() => view(doc)}>
           <span className={at < days[2] ? 'nt-urgent' : ''}>
             <strong>{relativeDate(at, now)}</strong>
             <time>{clock(at)}</time>
           </span>
           <b>{doc.purpose}</b>
-          <small>{doc.ref}</small>
+          <small>{doc.ref}{doc.deadline_kind && doc.deadline_kind !== 'step' && ' · ' + doc.step}</small>
         </Button>
       </li>)}
     </ul>

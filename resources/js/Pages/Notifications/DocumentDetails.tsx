@@ -27,6 +27,9 @@ interface Props {
 
 export default function DocumentDetails({ doc, userId, now, close }: Props) {
     const due = doc.due_at ? Date.parse(doc.due_at) : null;
+    const overall = doc.overall_due_at ? Date.parse(doc.overall_due_at) : null;
+    const target = doc.deadline_kind === 'overall' || doc.deadline_kind === 'combined' ? 'Main step target'
+        : doc.deadline_kind === 'substep' ? 'Substep target' : 'Step target';
     const pending = doc.status === 'In Progress' && !doc.received_at;
     const status = pending ? 'Awaiting receipt' : !due ? doc.status : due <= now ? 'Overdue'
         : dayOf(due) === dayOf(now) ? 'Due today' : dayOf(due) === dayOf(now) + DAY ? 'Due tomorrow' : doc.status;
@@ -38,13 +41,15 @@ export default function DocumentDetails({ doc, userId, now, close }: Props) {
             </DialogHeader>
             <div className={'nt-status ' + (due && due < dayOf(now) + 2 * DAY ? 'nt-urgent' : '')}>
                 <strong>{status}</strong>
-                <span>{due ? doc.step + ' due ' + shortDate(due) + ' at ' + clock(due) : pending ?
+                <span>{due ? doc.step + (doc.deadline_kind === 'step' ? ' due ' : ' · ') + shortDate(due) + ' at ' + clock(due) : pending ?
                     'The next step will appear when the office receives the document.' : 'No active deadline.'}</span>
             </div>
             <dl className="op-detail-facts">
                 <div><dt>Current office</dt><dd>{doc.office ?? 'No current office'}</dd></div>
+                {doc.main_office && <div><dt>Main office</dt><dd>{doc.main_office}</dd></div>}
                 <div><dt>Assigned to</dt><dd>{doc.holder ?? 'Unassigned'}{doc.holder_id === userId && ' (you)'}</dd></div>
-                {due && doc.target_days != null && <div><dt>Step target</dt><dd>{doc.target_days} business {doc.target_days === 1 ? 'day' : 'days'}</dd></div>}
+                {due && doc.target_days != null && <div><dt>{target}</dt><dd>{doc.target_days} business {doc.target_days === 1 ? 'day' : 'days'}</dd></div>}
+                {overall && overall !== due && <div><dt>Overall deadline</dt><dd>{shortDate(overall)} at {clock(overall)}</dd></div>}
             </dl>
             {doc.history.length > 0 && <>
                 <h3>Document history</h3>
