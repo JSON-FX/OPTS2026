@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\ActionTaken;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -24,12 +25,6 @@ use Tests\TestCase;
 class TransactionEndorseTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
 
     /**
      * Create a transaction setup with workflow and offices.
@@ -69,7 +64,7 @@ class TransactionEndorseTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office1->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -118,7 +113,7 @@ class TransactionEndorseTest extends TestCase
         // Create user at a different office
         $otherOffice = Office::factory()->create(['is_active' => true]);
         $otherUser = User::factory()->create(['office_id' => $otherOffice->id]);
-        $otherUser->assignRole('Endorser');
+        $otherUser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($otherUser)
             ->get(route('transactions.endorse.create', $setup['transaction']));
@@ -132,7 +127,7 @@ class TransactionEndorseTest extends TestCase
 
         // Change user role to Viewer
         $viewer = User::factory()->create(['office_id' => $setup['office1']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)
             ->get(route('transactions.endorse.create', $setup['transaction']));
@@ -147,6 +142,7 @@ class TransactionEndorseTest extends TestCase
 
         $response = $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $setup['office2']->id,
                 'notes' => 'Approved for processing',
@@ -173,6 +169,7 @@ class TransactionEndorseTest extends TestCase
 
         $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $setup['office2']->id,
             ]);
@@ -195,6 +192,7 @@ class TransactionEndorseTest extends TestCase
 
         $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $nonWorkflowOffice->id,
             ]);
@@ -212,6 +210,7 @@ class TransactionEndorseTest extends TestCase
 
         $response = $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => '',
                 'to_office_id' => '',
                 'notes' => str_repeat('a', 1001), // Exceeds 1000 char limit
@@ -230,6 +229,7 @@ class TransactionEndorseTest extends TestCase
 
         $response = $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $setup['office2']->id,
             ]);
@@ -250,7 +250,7 @@ class TransactionEndorseTest extends TestCase
         ]);
 
         $user = User::factory()->create(['office_id' => $office->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -269,6 +269,7 @@ class TransactionEndorseTest extends TestCase
 
         $response = $this->actingAs($user)
             ->post(route('transactions.endorse.store', $transaction), [
+                'scanned_reference' => $transaction->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $office->id,
             ]);
@@ -286,6 +287,7 @@ class TransactionEndorseTest extends TestCase
 
         $response = $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $setup['office2']->id,
             ]);
@@ -300,6 +302,7 @@ class TransactionEndorseTest extends TestCase
 
         $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $setup['office2']->id,
             ]);
@@ -318,10 +321,11 @@ class TransactionEndorseTest extends TestCase
 
         // Create admin user at same office
         $admin = User::factory()->create(['office_id' => $setup['office1']->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $setup['office2']->id,
             ]);
@@ -342,6 +346,7 @@ class TransactionEndorseTest extends TestCase
 
         $response = $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $setup['office2']->id,
                 // No notes provided
@@ -378,6 +383,7 @@ class TransactionEndorseTest extends TestCase
 
         $response = $this->actingAs($setup['user'])
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $setup['office2']->id,
             ]);
@@ -385,4 +391,36 @@ class TransactionEndorseTest extends TestCase
         $response->assertRedirect(route('purchase-requests.show', $setup['transaction']->id));
         $response->assertSessionHas('success');
     }
+    public function test_held_epa_checks_route_and_selected_action_even_for_administrators(): void
+    {
+        $setup = $this->createEndorsableTransaction();
+        $transaction = $setup['transaction'];
+        $transaction->procurement->forceFill(['epa_status' => 'held'])->save();
+        $user = $setup['user']->setCurrentSsoRole(SsoRole::SuperAdministrator);
+        $this->seed(\Database\Seeders\ActionTakenSeeder::class);
+        $safe = ActionTaken::where('description', 'For Canvassing')->firstOrFail();
+        $award = ActionTaken::where('description', 'For Award')->firstOrFail();
+        $unknown = ActionTaken::factory()->create(['is_active' => true]);
+        $steps = $setup['workflow']->steps()->orderBy('step_order')->get();
+        $steps[0]->update(['action_taken_id' => $safe->id]);
+        $steps[1]->update(['action_taken_id' => $award->id]);
+        $request = ['scanned_reference' => $transaction->reference_number, 'to_office_id' => $setup['office2']->id, 'action_taken_id' => $safe->id];
+        $post = fn ($inputs) => $this->actingAs($user)->postJson(route('transactions.endorse.store', $transaction), $inputs);
+        $award->update(['description' => 'Renamed award']);
+        $this->assertSame('award_or_later', $award->fresh()->epa_stage);
+        $post($request)->assertForbidden();
+        $steps[1]->update(['action_taken_id' => $unknown->id]);
+        $post($request)->assertForbidden();
+        $steps[1]->update(['action_taken_id' => $safe->id]);
+        $post(array_replace($request, ['action_taken_id' => $award->id]))->assertUnprocessable();
+        $post(array_replace($request, ['to_office_id' => $setup['office1']->id]))->assertUnprocessable();
+        $this->assertDatabaseCount('transaction_actions', 0);
+        $post($request)->assertRedirect();
+        $receiver = User::factory()->create(['office_id' => $setup['office2']->id])->setCurrentSsoRole(SsoRole::Standard);
+        $safe->update(['description' => 'Different action']);
+        $this->assertSame('unclassified', $safe->fresh()->epa_stage);
+        $this->actingAs($receiver)->postJson(route('transactions.receive.store', $transaction), ['scanned_reference' => $transaction->reference_number])->assertForbidden();
+        $this->assertDatabaseCount('transaction_actions', 1);
+    }
+
 }

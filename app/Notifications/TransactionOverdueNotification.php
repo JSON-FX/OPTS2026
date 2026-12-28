@@ -32,7 +32,7 @@ class TransactionOverdueNotification extends Notification implements ShouldBroad
      */
     public function toArray(object $notifiable): array
     {
-        $currentOffice = $this->transaction->currentStep?->office;
+        $currentOffice = $this->transaction->currentOffice ?? $this->transaction->currentSubstep?->office ?? $this->transaction->currentStep?->office;
 
         return [
             'type' => 'overdue',

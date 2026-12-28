@@ -35,7 +35,15 @@ class ActionTakenSeeder extends Seeder
         ];
 
         foreach ($actions as $action) {
-            ActionTaken::firstOrCreate(['description' => $action]);
+            if (! ActionTaken::withTrashed()->where('description', $action)->exists()) {
+                $record = new ActionTaken(['description' => $action]);
+                $record->epa_stage = match ($action) {
+                    'Creation of Purchase Request', 'For BAC Meeting (Mode of Procurement)', 'For Canvassing' => 'pre_award',
+                    'For Approval', "For Mayor's Signature", 'For Attachment of Supporting Documents', 'To Complete P.R' => 'unclassified',
+                    default => 'award_or_later',
+                };
+                $record->save();
+            }
         }
     }
 }

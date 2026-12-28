@@ -1,3 +1,4 @@
+import SubworkflowDetails from '@/Components/SubworkflowDetails';
 import { Check, Circle, Clock, AlertTriangle } from 'lucide-react';
 import { Badge } from '@/Components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -143,6 +144,7 @@ export default function TimelineStep({ step, isLast, orientation }: Props) {
                     </div>
                 )}
 
+                <SubworkflowDetails substeps={step.substeps} />
                 {step.is_final_step && (
                     <p className="text-xs text-gray-400 mt-0.5 italic">Final step</p>
                 )}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\ActionTaken;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -25,12 +26,6 @@ class TransactionStateTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
-
     /**
      * Create a transaction in the given status with an admin user.
      *
@@ -48,7 +43,7 @@ class TransactionStateTest extends TestCase
         ]);
 
         $admin = User::factory()->create(['office_id' => $office->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $procurement = Procurement::factory()->create(['status' => 'In Progress']);
         $transaction = Transaction::factory()->create([
@@ -166,7 +161,7 @@ class TransactionStateTest extends TestCase
         $setup = $this->createTransactionWithAdmin('In Progress');
 
         $endorser = User::factory()->create(['office_id' => $setup['office']->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)
             ->post(route('transactions.hold.store', $setup['transaction']), [
@@ -181,7 +176,7 @@ class TransactionStateTest extends TestCase
         $setup = $this->createTransactionWithAdmin('In Progress');
 
         $viewer = User::factory()->create(['office_id' => $setup['office']->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)
             ->post(route('transactions.hold.store', $setup['transaction']), [
@@ -300,7 +295,7 @@ class TransactionStateTest extends TestCase
         $setup = $this->createTransactionWithAdmin('In Progress');
 
         $endorser = User::factory()->create(['office_id' => $setup['office']->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)
             ->post(route('transactions.cancel.store', $setup['transaction']), [
@@ -385,7 +380,7 @@ class TransactionStateTest extends TestCase
         $setup = $this->createTransactionWithAdmin('On Hold');
 
         $endorser = User::factory()->create(['office_id' => $setup['office']->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)
             ->post(route('transactions.resume.store', $setup['transaction']), []);
@@ -400,13 +395,14 @@ class TransactionStateTest extends TestCase
         $setup = $this->createTransactionWithAdmin('On Hold');
 
         $endorser = User::factory()->create(['office_id' => $setup['office']->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
         $targetOffice = Office::factory()->create(['is_active' => true]);
 
         $response = $this->actingAs($endorser)
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $targetOffice->id,
             ]);
@@ -419,13 +415,14 @@ class TransactionStateTest extends TestCase
         $setup = $this->createTransactionWithAdmin('Cancelled');
 
         $endorser = User::factory()->create(['office_id' => $setup['office']->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
         $targetOffice = Office::factory()->create(['is_active' => true]);
 
         $response = $this->actingAs($endorser)
             ->post(route('transactions.endorse.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $targetOffice->id,
             ]);
@@ -439,10 +436,11 @@ class TransactionStateTest extends TestCase
         $setup['transaction']->update(['received_at' => null]);
 
         $endorser = User::factory()->create(['office_id' => $setup['office']->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)
-            ->post(route('transactions.receive.store', $setup['transaction']), []);
+            ->post(route('transactions.receive.store', $setup['transaction']), [
+                'scanned_reference' => $setup['transaction']->reference_number, ]);
 
         // canReceive checks status === 'In Progress', returns 403 via policy
         $response->assertForbidden();
@@ -488,7 +486,7 @@ class TransactionStateTest extends TestCase
         ]);
 
         $endorser = User::factory()->create(['office_id' => $office1->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -505,6 +503,7 @@ class TransactionStateTest extends TestCase
 
         $this->actingAs($endorser)
             ->post(route('transactions.endorse.store', $transaction), [
+                'scanned_reference' => $transaction->reference_number,
                 'action_taken_id' => $actionTaken->id,
                 'to_office_id' => $office2->id,
             ]);

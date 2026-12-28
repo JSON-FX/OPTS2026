@@ -34,19 +34,20 @@ interface Props extends PageProps {
     actionTakenOptions: ActionTakenOption[];
     creationActionTakenMap: Record<string, number | null>;
     hasActiveTransactions: boolean;
+    hasTransactions: boolean;
 }
 
-export default function Edit({ workflow, offices, actionTakenOptions, creationActionTakenMap, hasActiveTransactions }: Props) {
+export default function Edit({ workflow, offices, actionTakenOptions, creationActionTakenMap, hasTransactions }: Props) {
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
-    const initialSteps = useMemo(() =>
+    const initialSteps = useMemo<StepData[]>(() =>
         workflow.steps.map((step, index) => ({
             office_id: step.office_id as number | null,
             expected_days: step.expected_days,
-            action_taken_id: step.action_taken_id
-                ?? (index === 0 ? (creationActionTakenMap[workflow.category] ?? null) : null),
+            action_taken_id: step.action_taken_id ?? (!hasTransactions && index === 0 ? (creationActionTakenMap[workflow.category] ?? null) : null),
+            substeps: (step.substeps ?? []).map(child => ({ office_id: child.office_id, expected_days: child.expected_days, action_taken_id: child.action_taken_id })),
         })),
-        [workflow.steps, workflow.category, creationActionTakenMap]
+        [workflow.steps, workflow.category, creationActionTakenMap, hasTransactions]
     );
 
     const { data, setData, put, processing, errors } = useForm({
@@ -109,17 +110,6 @@ export default function Edit({ workflow, offices, actionTakenOptions, creationAc
                 <div className="mx-auto max-w-3xl sm:px-6 lg:px-8">
                     <div className="overflow-hidden bg-white shadow-sm sm:rounded-lg">
                         <form onSubmit={handleSubmit} className="p-6 space-y-6">
-                            {/* Warning for active transactions */}
-                            {hasActiveTransactions && (
-                                <Alert variant="destructive">
-                                    <AlertTriangle className="h-4 w-4" />
-                                    <AlertDescription>
-                                        This workflow has active transactions. Changes may affect
-                                        in-progress transactions. Proceed with caution.
-                                    </AlertDescription>
-                                </Alert>
-                            )}
-
                             {/* Name */}
                             <div className="space-y-2">
                                 <Label htmlFor="name">Name *</Label>
@@ -139,6 +129,7 @@ export default function Edit({ workflow, offices, actionTakenOptions, creationAc
                             <div className="space-y-2">
                                 <Label htmlFor="category">Category *</Label>
                                 <Select
+                                    disabled={hasTransactions}
                                     value={data.category}
                                     onValueChange={(v) => {
                                         const cat = v as TransactionCategory;
@@ -150,7 +141,6 @@ export default function Edit({ workflow, offices, actionTakenOptions, creationAc
                                             return { ...prev, category: cat, steps: newSteps };
                                         });
                                     }}
-                                    disabled={hasActiveTransactions}
                                 >
                                     <SelectTrigger className={errors.category ? 'border-destructive' : ''}>
                                         <SelectValue placeholder="Select category" />
@@ -164,9 +154,9 @@ export default function Edit({ workflow, offices, actionTakenOptions, creationAc
                                 {errors.category && (
                                     <p className="text-sm text-destructive">{errors.category}</p>
                                 )}
-                                {hasActiveTransactions && (
+                                {hasTransactions && (
                                     <p className="text-sm text-muted-foreground">
-                                        Category cannot be changed while transactions are using this workflow.
+                                        Create a new workflow to change the category of a used route.
                                     </p>
                                 )}
                             </div>
@@ -196,9 +186,10 @@ export default function Edit({ workflow, offices, actionTakenOptions, creationAc
                                 <Label htmlFor="is_active">Active</Label>
                             </div>
 
+                            {hasTransactions && <Alert><AlertTriangle className="h-4 w-4" /><AlertDescription>This route is already used by documents. Create a new workflow to change its offices, steps, or required days. Name, description, and active status remain editable.</AlertDescription></Alert>}
                             {/* Step Builder */}
                             <div className="pt-4 border-t">
-                                {hasActiveTransactions && (
+                                {hasTransactions && (
                                     <Alert className="mb-4">
                                         <AlertTriangle className="h-4 w-4" />
                                         <AlertDescription>
@@ -207,6 +198,7 @@ export default function Edit({ workflow, offices, actionTakenOptions, creationAc
                                     </Alert>
                                 )}
                                 <WorkflowStepBuilder
+                                    disabled={hasTransactions}
                                     steps={data.steps}
                                     offices={offices}
                                     actionTakenOptions={actionTakenOptions}

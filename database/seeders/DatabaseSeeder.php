@@ -17,7 +17,6 @@ class DatabaseSeeder extends Seeder
         // Seed reference data first
         $this->call([
             FundTypeSeeder::class,
-            RoleSeeder::class,
             SupplierSeeder::class,
             ParticularSeeder::class,
             ActionTakenSeeder::class,

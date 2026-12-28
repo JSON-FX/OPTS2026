@@ -65,6 +65,8 @@ class Transaction extends Model
      */
     protected $appends = [
         'eta_current_step',
+        'eta_current_substep',
+        'substep_delay_days',
         'eta_completion',
         'delay_days',
         'is_stagnant',
@@ -85,6 +87,8 @@ class Transaction extends Model
         'current_office_id',
         'current_user_id',
         'current_step_id',
+        'current_substep_id',
+        'parent_started_at',
         'received_at',
         'endorsed_at',
         'last_overdue_notified_at',
@@ -101,6 +105,7 @@ class Transaction extends Model
             'status' => 'string',
             'is_continuation' => 'boolean',
             'received_at' => 'datetime',
+            'parent_started_at' => 'datetime',
             'endorsed_at' => 'datetime',
             'last_overdue_notified_at' => 'datetime',
         ];
@@ -131,6 +136,11 @@ class Transaction extends Model
         return $this->belongsTo(User::class, 'created_by_user_id');
     }
 
+    public function currentUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'current_user_id');
+    }
+
     public function currentOffice(): BelongsTo
     {
         return $this->belongsTo(Office::class, 'current_office_id');
@@ -146,6 +156,19 @@ class Transaction extends Model
         return $this->hasMany(TransactionAction::class);
     }
 
+    /** The newest five audit entries for document overviews. */
+    public function recentActions(): HasMany
+    {
+        return $this->actions()
+            ->with([
+                'fromUser:id,name', 'toUser:id,name',
+                'actionTaken' => fn ($q) => $q->withTrashed()->select('id', 'description'),
+                'fromOffice' => fn ($q) => $q->withTrashed()->select('id', 'name', 'abbreviation'),
+                'toOffice' => fn ($q) => $q->withTrashed()->select('id', 'name', 'abbreviation'),
+            ])
+            ->orderByDesc('created_at')->orderByDesc('id')->limit(5);
+    }
+
     /**
      * Get the current workflow step.
      *
@@ -154,6 +177,20 @@ class Transaction extends Model
     public function currentStep(): BelongsTo
     {
         return $this->belongsTo(WorkflowStep::class, 'current_step_id');
+    }
+
+    public function currentSubstep(): BelongsTo
+    {
+        return $this->belongsTo(WorkflowSubstep::class, 'current_substep_id');
+    }
+
+    public function workflowActionContext(): array
+    {
+        return [
+            'workflow_step_id' => $this->current_step_id,
+            'workflow_substep_id' => $this->current_substep_id,
+            'parent_started_at' => $this->parent_started_at,
+        ];
     }
 
     /**
@@ -244,6 +281,16 @@ class Transaction extends Model
         $eta = app(EtaCalculationService::class)->getCurrentStepEta($this);
 
         return $eta?->toDateString();
+    }
+
+    public function getEtaCurrentSubstepAttribute(): ?string
+    {
+        return app(EtaCalculationService::class)->getCurrentSubstepEta($this)?->toDateString();
+    }
+
+    public function getSubstepDelayDaysAttribute(): int
+    {
+        return app(EtaCalculationService::class)->getSubstepDelayDays($this);
     }
 
     public function getEtaCompletionAttribute(): ?string

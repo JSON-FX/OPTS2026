@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\FundType;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -28,11 +29,9 @@ class TransactionEtaTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-
         $this->office = Office::factory()->create();
         $this->user = User::factory()->create(['office_id' => $this->office->id]);
-        $this->user->assignRole('Endorser');
+        $this->user->setCurrentSsoRole(SsoRole::Standard);
     }
 
     public function test_transaction_detail_shows_eta_information(): void

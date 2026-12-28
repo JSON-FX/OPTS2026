@@ -2,26 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Exceptions\SSOUnavailableException;
 use App\Models\User;
 use App\Services\SSOService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class UserControllerTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        foreach (['Viewer', 'Endorser', 'Administrator'] as $role) {
-            Role::create(['name' => $role, 'guard_name' => 'web']);
-        }
-    }
 
     public function test_directory_uses_live_sso_people_and_only_safe_display_fields(): void
     {
@@ -37,17 +28,17 @@ class UserControllerTest extends TestCase
                 ]);
         });
 
-        $this->actingAs($this->user('Administrator'))->get('/admin/users')
+        $this->actingAs($this->user(SsoRole::Administrator))->get('/admin/users')
             ->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/Users/Index')
                 ->has('directory.data', 4)
                 ->where('directory.data.0.full_name', 'Demo Mayor')
-                ->where('directory.data.0.opts_role', 'Viewer')
-                ->where('directory.data.1.opts_role', 'Endorser')
-                ->where('directory.data.2.opts_role', 'Administrator')
-                ->where('directory.data.3.opts_role', 'Administrator')
+                ->where('directory.data.0.access_label', 'View records')
+                ->where('directory.data.1.access_label', 'Process records')
+                ->where('directory.data.2.access_label', 'Administer OPTS')
+                ->where('directory.data.3.access_label', 'Administer OPTS')
                 ->missing('directory.data.0.email')
                 ->missing('directory.data.0.username')
                 ->missing('directory.data.0.grants')
@@ -63,7 +54,7 @@ class UserControllerTest extends TestCase
                 ->andReturn(['data' => [], 'meta' => ['page' => 2, 'per_page' => 20, 'has_more' => true]]);
         });
 
-        $this->actingAs($this->user('Administrator'))
+        $this->actingAs($this->user(SsoRole::Administrator))
             ->get('/admin/users?search=Demo%20Mayor&page=2&roles[]=super_administrator&per_page=50&application_id=other')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
@@ -76,7 +67,7 @@ class UserControllerTest extends TestCase
     {
         $this->mock(SSOService::class)->shouldNotReceive('directory');
 
-        $this->actingAs($this->user('Administrator'))->getJson('/admin/users?page=0&search='.str_repeat('a', 101))
+        $this->actingAs($this->user(SsoRole::Administrator))->getJson('/admin/users?page=0&search='.str_repeat('a', 101))
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['page', 'search']);
     }
@@ -87,7 +78,7 @@ class UserControllerTest extends TestCase
         $this->mock(SSOService::class)->shouldReceive('directory')->once()
             ->andThrow(new SSOUnavailableException('Sensitive upstream failure'));
 
-        $this->actingAs($this->user('Administrator'))->get('/admin/users')
+        $this->actingAs($this->user(SsoRole::Administrator))->get('/admin/users')
             ->assertStatus(503)
             ->assertDontSee('Private local record')
             ->assertDontSee('Sensitive upstream failure');
@@ -97,15 +88,15 @@ class UserControllerTest extends TestCase
     {
         $this->mock(SSOService::class)->shouldNotReceive('directory');
 
-        foreach (['Viewer', 'Endorser'] as $role) {
+        foreach ([SsoRole::Guest, SsoRole::Standard] as $role) {
             $this->actingAs($this->user($role))->get('/admin/users')->assertForbidden();
         }
     }
 
     public function test_sso_owned_users_cannot_be_created_edited_or_deleted_locally(): void
     {
-        $admin = $this->user('Administrator');
-        $user = $this->user('Viewer');
+        $admin = $this->user(SsoRole::Administrator);
+        $user = $this->user(SsoRole::Guest);
         $this->actingAs($admin);
 
         $this->get('/admin/users/create')->assertNotFound();
@@ -113,14 +104,15 @@ class UserControllerTest extends TestCase
         $this->get("/admin/users/{$user->id}/edit")->assertNotFound();
         $this->put("/admin/users/{$user->id}", ['role' => 'Administrator', 'is_active' => false])->assertNotFound();
         $this->delete("/admin/users/{$user->id}")->assertNotFound();
-        $this->assertTrue($user->fresh()->hasRole('Viewer'));
+        $this->assertSame(SsoRole::Guest, $user->currentSsoRole());
+        $this->assertNull($user->fresh()->currentSsoRole());
         $this->assertTrue($user->fresh()->is_active);
     }
 
-    private function user(string $role): User
+    private function user(SsoRole $role): User
     {
         $user = User::factory()->create();
-        $user->assignRole($role);
+        $user->setCurrentSsoRole($role);
 
         return $user;
     }

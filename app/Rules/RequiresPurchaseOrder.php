@@ -28,8 +28,8 @@ class RequiresPurchaseOrder implements ValidationRule
             return;
         }
 
-        if (! $this->businessRules->canCreateVCH($procurement)) {
-            $fail('You must create a Purchase Order before adding a Voucher for this procurement.');
+        if ($error = $this->businessRules->voucherCreationError($procurement)) {
+            $fail($error);
         }
     }
 }

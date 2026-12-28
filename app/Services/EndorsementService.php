@@ -10,10 +10,17 @@ use App\Events\TransactionReceived;
 use App\Exceptions\InvalidStateTransitionException;
 use App\Models\Office;
 use App\Models\ProcurementStatusHistory;
+use App\Models\ActionTaken;
 use App\Models\Transaction;
 use App\Models\TransactionAction;
 use App\Models\User;
+use App\Models\WorkflowStep;
+use App\Models\WorkflowSubstep;
+use App\Rules\ActiveSsoOffice;
+use App\Rules\ScannedDocumentReference;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 
 /**
  * Service for handling transaction endorsement operations.
@@ -37,9 +44,23 @@ class EndorsementService
         User $user,
         int $actionTakenId,
         int $toOfficeId,
+        string $scannedReference,
         ?string $notes = null
     ): TransactionAction {
-        return DB::transaction(function () use ($transaction, $user, $actionTakenId, $toOfficeId, $notes) {
+        return DB::transaction(function () use ($transaction, $user, $actionTakenId, $toOfficeId, $scannedReference, $notes) {
+            $this->lockAndRefresh($transaction);
+            $user->load('office');
+            Gate::forUser($user)->authorize('endorse', $transaction);
+            if ($transaction->procurement?->epa_status === 'held') {
+                abort_unless($this->getNextTarget($transaction)?->office_id === $toOfficeId
+                    && ActionTaken::whereKey($actionTakenId)->where('is_active', true)->where('epa_stage', 'pre_award')->exists(),
+                    422, 'EPA endorsements must follow the pre-award route.');
+            }
+            $this->validateScan($transaction, $scannedReference);
+            Validator::make(['to_office_id' => $toOfficeId], [
+                'to_office_id' => ['required', 'integer', new ActiveSsoOffice],
+            ])->validate();
+
             // Auto-transition Created → In Progress on first endorsement (Story 3.7)
             if ($transaction->status === 'Created') {
                 $stateMachine = new TransactionStateMachine($transaction);
@@ -58,7 +79,7 @@ class EndorsementService
                 'from_office_id' => $user->office_id,
                 'to_office_id' => $toOfficeId,
                 'from_user_id' => $user->id,
-                'workflow_step_id' => $transaction->current_step_id,
+                ...$transaction->workflowActionContext(),
                 'is_out_of_workflow' => $isOutOfWorkflow,
                 'notes' => $notes,
                 'ip_address' => request()->ip(),
@@ -85,6 +106,43 @@ class EndorsementService
         });
     }
 
+    /** Keep the caller's model current while serializing handoffs on its database row. */
+    private function lockAndRefresh(Transaction $transaction): void
+    {
+        $locked = Transaction::query()->lockForUpdate()->findOrFail($transaction->getKey());
+        $transaction->setRawAttributes($locked->getAttributes(), true);
+        $transaction->unsetRelations();
+    }
+
+    private function epaRouteRestriction(Transaction $transaction): ?string
+    {
+        if ($transaction->procurement?->epa_status !== 'held') {
+            return null;
+        }
+        $next = $this->getNextTarget($transaction);
+        $stages = [$transaction->currentStep?->action_taken_id, $next?->action_taken_id];
+        if ($transaction->currentSubstep) {
+            $stages[] = $transaction->currentSubstep->action_taken_id;
+        }
+        if ($next instanceof WorkflowSubstep) {
+            $stages[] = $next->workflowStep?->action_taken_id;
+        }
+        if ($transaction->category !== Transaction::CATEGORY_PURCHASE_REQUEST || in_array(null, $stages, true)) {
+            return 'EPA routing requires a known pre-award PR step.';
+        }
+        $ids = array_unique($stages);
+        $allowed = ActionTaken::whereKey($ids)->where('is_active', true)->where('epa_stage', 'pre_award')->count();
+
+        return $allowed === count($ids) ? null : 'Award and unclassified actions require EPA release.';
+    }
+
+    private function validateScan(Transaction $transaction, string $scannedReference): void
+    {
+        Validator::make(['scanned_reference' => $scannedReference], [
+            'scanned_reference' => ['required', 'string', 'max:255', new ScannedDocumentReference($transaction->reference_number)],
+        ], ['scanned_reference.required' => 'Scan the document QR code before confirming.'])->validate();
+    }
+
     /**
      * Check if a user can endorse a transaction.
      *
@@ -94,33 +152,7 @@ class EndorsementService
      */
     public function canEndorse(Transaction $transaction, User $user): bool
     {
-        // User must have Endorser or Administrator role
-        if (! $user->canProcessTransactions()) {
-            return false;
-        }
-
-        // User's office must match transaction's current office
-        if ($user->office_id !== $transaction->current_office_id) {
-            return false;
-        }
-
-        // Transaction must have been received (unless Created status for first endorsement)
-        if ($transaction->received_at === null && $transaction->status !== 'Created') {
-            return false;
-        }
-
-        // Transaction status must be "In Progress" or "Created" (for first endorsement)
-        if (! in_array($transaction->status, ['In Progress', 'Created'], true)) {
-            return false;
-        }
-
-        // Transaction must not be at the final workflow step
-        $transaction->load('currentStep');
-        if ($transaction->currentStep?->is_final_step === true) {
-            return false;
-        }
-
-        return true;
+        return $this->getCannotEndorseReason($transaction, $user) === null;
     }
 
     /**
@@ -149,11 +181,11 @@ class EndorsementService
         }
 
         $transaction->load('currentStep');
-        if ($transaction->currentStep?->is_final_step === true) {
+        if ($transaction->currentStep?->is_final_step === true && $this->getNextTarget($transaction) === null) {
             return 'Transaction is at the final workflow step.';
         }
 
-        return null;
+        return $this->epaRouteRestriction($transaction);
     }
 
     /**
@@ -164,11 +196,24 @@ class EndorsementService
      */
     public function getExpectedNextOffice(Transaction $transaction): ?Office
     {
-        $transaction->load('currentStep');
+        return $this->getNextTarget($transaction)?->office;
+    }
 
-        $nextStep = $transaction->currentStep?->getNextStep();
+    public function getNextTarget(Transaction $transaction): WorkflowStep|WorkflowSubstep|null
+    {
+        $step = $transaction->currentStep;
+        if (! $step) {
+            return null;
+        }
+        if ($transaction->currentSubstep) {
+            $nextChild = $step->substeps->firstWhere('step_order', $transaction->currentSubstep->step_order + 1);
+            if ($nextChild) {
+                return $nextChild;
+            }
+        }
+        $nextStep = $step->getNextStep();
 
-        return $nextStep?->office;
+        return $nextStep?->substeps->first() ?? $nextStep;
     }
 
     /**
@@ -187,17 +232,27 @@ class EndorsementService
     public function receive(
         Transaction $transaction,
         User $user,
+        string $scannedReference,
         ?string $notes = null
     ): TransactionAction {
-        $action = DB::transaction(function () use ($transaction, $user, $notes) {
-            $this->verifyCanReceive($transaction, $user);
+        $action = DB::transaction(function () use ($transaction, $user, $scannedReference, $notes) {
+            $this->lockAndRefresh($transaction);
+            $user->load('office');
+            Gate::forUser($user)->authorize('receive', $transaction);
+            $this->validateScan($transaction, $scannedReference);
 
             // Get the last endorsement to this office
             $lastEndorsement = $transaction->actions()
                 ->where('action_type', TransactionAction::TYPE_ENDORSE)
                 ->where('to_office_id', $user->office_id)
-                ->latest()
+                ->latest('id')
                 ->firstOrFail();
+
+            if ($transaction->procurement?->epa_status === 'held') {
+                abort_if($lastEndorsement->is_out_of_workflow
+                    || ! ActionTaken::whereKey($lastEndorsement->action_taken_id)->where('is_active', true)->where('epa_stage', 'pre_award')->exists(),
+                    422, 'EPA receipt requires a classified pre-award endorsement.');
+            }
 
             // Create receive action
             $action = TransactionAction::create([
@@ -207,7 +262,7 @@ class EndorsementService
                 'to_office_id' => $user->office_id,
                 'from_user_id' => $lastEndorsement->from_user_id,
                 'to_user_id' => $user->id,
-                'workflow_step_id' => $transaction->current_step_id,
+                ...$transaction->workflowActionContext(),
                 'notes' => $notes,
                 'ip_address' => request()->ip(),
             ]);
@@ -243,14 +298,14 @@ class EndorsementService
      * @param  string|null  $notes  Optional notes for the receipts
      * @return array{success: array<int>, failed: array<int, string>}
      */
-    public function receiveBulk(array $transactionIds, User $user, ?string $notes = null): array
+    public function receiveBulk(array $transactionIds, User $user, array $scannedReferences, ?string $notes = null): array
     {
         $results = ['success' => [], 'failed' => []];
 
-        foreach ($transactionIds as $id) {
+        foreach (array_unique($transactionIds) as $id) {
             try {
                 $transaction = Transaction::findOrFail($id);
-                $this->receive($transaction, $user, $notes);
+                $this->receive($transaction, $user, $scannedReferences[$id] ?? '', $notes);
                 $results['success'][] = $id;
             } catch (\Exception $e) {
                 $results['failed'][$id] = $e->getMessage();
@@ -271,27 +326,7 @@ class EndorsementService
      */
     public function canReceive(Transaction $transaction, User $user): bool
     {
-        // User must have Endorser or Administrator role
-        if (! $user->canProcessTransactions()) {
-            return false;
-        }
-
-        // User's office must match transaction's current office
-        if ($user->office_id !== $transaction->current_office_id) {
-            return false;
-        }
-
-        // Transaction must NOT have been received
-        if ($transaction->received_at !== null) {
-            return false;
-        }
-
-        // Transaction status must be "In Progress"
-        if ($transaction->status !== 'In Progress') {
-            return false;
-        }
-
-        return true;
+        return $this->getCannotReceiveReason($transaction, $user) === null;
     }
 
     /**
@@ -321,7 +356,7 @@ class EndorsementService
             return 'Transaction status must be "In Progress" to receive.';
         }
 
-        return null;
+        return $this->epaRouteRestriction($transaction);
     }
 
     /**
@@ -349,10 +384,20 @@ class EndorsementService
      */
     protected function advanceWorkflowStep(Transaction $transaction): void
     {
-        $nextStep = $transaction->currentStep?->getNextStep();
-        if ($nextStep) {
-            $transaction->update(['current_step_id' => $nextStep->id]);
+        $target = $this->getNextTarget($transaction);
+        if (! $target) {
+            return;
         }
+        $parentId = $target instanceof WorkflowSubstep ? $target->workflow_step_id : $target->id;
+        $changes = [
+            'current_step_id' => $parentId,
+            'current_substep_id' => $target instanceof WorkflowSubstep ? $target->id : null,
+        ];
+        if ($parentId !== $transaction->current_step_id) {
+            $changes['parent_started_at'] = $target instanceof WorkflowSubstep ? now() : null;
+        }
+        $transaction->update($changes);
+        $transaction->unsetRelations();
     }
 
     /**
@@ -375,6 +420,8 @@ class EndorsementService
         ?string $notes = null
     ): TransactionAction {
         $action = DB::transaction(function () use ($transaction, $user, $actionTakenId, $notes) {
+            $this->lockAndRefresh($transaction);
+            $user->load('office');
             $this->verifyCanComplete($transaction, $user);
 
             // Create complete action
@@ -385,7 +432,7 @@ class EndorsementService
                 'from_office_id' => $user->office_id,
                 'to_office_id' => null,
                 'from_user_id' => $user->id,
-                'workflow_step_id' => $transaction->current_step_id,
+                ...$transaction->workflowActionContext(),
                 'notes' => $notes,
                 'ip_address' => request()->ip(),
             ]);
@@ -417,28 +464,7 @@ class EndorsementService
      */
     public function canComplete(Transaction $transaction, User $user): bool
     {
-        if (! $user->canProcessTransactions()) {
-            return false;
-        }
-
-        if ($user->office_id !== $transaction->current_office_id) {
-            return false;
-        }
-
-        if ($transaction->received_at === null) {
-            return false;
-        }
-
-        if ($transaction->status !== 'In Progress') {
-            return false;
-        }
-
-        $transaction->load('currentStep');
-        if ($transaction->currentStep?->is_final_step !== true) {
-            return false;
-        }
-
-        return true;
+        return $this->getCannotCompleteReason($transaction, $user) === null;
     }
 
     /**
@@ -469,11 +495,12 @@ class EndorsementService
         }
 
         $transaction->load('currentStep');
-        if ($transaction->currentStep?->is_final_step !== true) {
+        if ($transaction->currentStep?->is_final_step !== true || $this->getNextTarget($transaction) !== null || $transaction->current_office_id !== ($transaction->currentSubstep?->office_id ?? $transaction->currentStep?->office_id)) {
             return 'Transaction is not at the final workflow step.';
         }
 
-        return null;
+        return $transaction->procurement?->epa_status === 'held'
+            ? 'EPA award restriction must be released before completion.' : null;
     }
 
     /**
@@ -545,6 +572,8 @@ class EndorsementService
     public function hold(Transaction $transaction, User $user, string $reason): TransactionAction
     {
         return DB::transaction(function () use ($transaction, $user, $reason) {
+            $this->lockAndRefresh($transaction);
+            $user->load('office');
             $this->verifyCanHold($transaction, $user);
 
             $stateMachine = new TransactionStateMachine($transaction);
@@ -555,7 +584,7 @@ class EndorsementService
                 'action_type' => TransactionAction::TYPE_HOLD,
                 'from_office_id' => $user->office_id,
                 'from_user_id' => $user->id,
-                'workflow_step_id' => $transaction->current_step_id,
+                ...$transaction->workflowActionContext(),
                 'reason' => $reason,
                 'ip_address' => request()->ip(),
             ]);
@@ -569,7 +598,7 @@ class EndorsementService
      */
     public function canHold(Transaction $transaction, User $user): bool
     {
-        if (! $user->hasRole('Administrator')) {
+        if (! $user->canAdminister()) {
             return false;
         }
 
@@ -587,7 +616,7 @@ class EndorsementService
      */
     public function getCannotHoldReason(Transaction $transaction, User $user): ?string
     {
-        if (! $user->hasRole('Administrator')) {
+        if (! $user->canAdminister()) {
             return 'Only administrators can hold transactions.';
         }
 
@@ -627,6 +656,8 @@ class EndorsementService
     public function cancel(Transaction $transaction, User $user, string $reason): TransactionAction
     {
         return DB::transaction(function () use ($transaction, $user, $reason) {
+            $this->lockAndRefresh($transaction);
+            $user->load('office');
             $this->verifyCanCancel($transaction, $user);
 
             $stateMachine = new TransactionStateMachine($transaction);
@@ -637,7 +668,7 @@ class EndorsementService
                 'action_type' => TransactionAction::TYPE_CANCEL,
                 'from_office_id' => $user->office_id,
                 'from_user_id' => $user->id,
-                'workflow_step_id' => $transaction->current_step_id,
+                ...$transaction->workflowActionContext(),
                 'reason' => $reason,
                 'ip_address' => request()->ip(),
             ]);
@@ -651,7 +682,7 @@ class EndorsementService
      */
     public function canCancel(Transaction $transaction, User $user): bool
     {
-        if (! $user->hasRole('Administrator')) {
+        if (! $user->canAdminister()) {
             return false;
         }
 
@@ -669,7 +700,7 @@ class EndorsementService
      */
     public function getCannotCancelReason(Transaction $transaction, User $user): ?string
     {
-        if (! $user->hasRole('Administrator')) {
+        if (! $user->canAdminister()) {
             return 'Only administrators can cancel transactions.';
         }
 
@@ -720,7 +751,7 @@ class EndorsementService
      */
     public function canResume(Transaction $transaction, User $user): bool
     {
-        if (! $user->hasRole('Administrator')) {
+        if (! $user->canAdminister()) {
             return false;
         }
 
@@ -738,7 +769,7 @@ class EndorsementService
      */
     public function getCannotResumeReason(Transaction $transaction, User $user): ?string
     {
-        if (! $user->hasRole('Administrator')) {
+        if (! $user->canAdminister()) {
             return 'Only administrators can resume transactions.';
         }
 

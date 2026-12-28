@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * WorkflowStep model representing a single step in a workflow.
@@ -80,6 +81,11 @@ class WorkflowStep extends Model
     public function office(): BelongsTo
     {
         return $this->belongsTo(Office::class);
+    }
+
+    public function substeps(): HasMany
+    {
+        return $this->hasMany(WorkflowSubstep::class)->orderBy('step_order');
     }
 
     /**

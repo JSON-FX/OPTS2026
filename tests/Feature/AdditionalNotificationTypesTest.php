@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Events\TransactionCompleted;
 use App\Events\TransactionReceived;
 use App\Listeners\NotifyTransactionCompleted;
@@ -31,17 +32,18 @@ class AdditionalNotificationTypesTest extends TestCase
 
     private EndorsementService $service;
 
+    private array $directoryAdminIds = [];
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
         $this->service = app(EndorsementService::class);
         // These tests cover notification routing; current SSO eligibility has its own suite.
         $this->mock(\App\Services\SSOIdentityService::class, function ($mock) {
             $mock->shouldReceive('eligibleRecipient')->andReturnTrue();
             $mock->shouldReceive('eligibleRecipients')->andReturnUsing(function (array $roles = \App\Services\SSOService::DIRECTORY_ROLES, ?int $officeId = null) {
                 return User::query()->when($officeId !== null, fn ($query) => $query->where('office_id', $officeId))
-                    ->when($roles === ['administrator', 'super_administrator'], fn ($query) => $query->role('Administrator'))->get();
+                    ->when($roles === ['administrator', 'super_administrator'], fn ($query) => $query->whereIn('id', $this->directoryAdminIds))->get();
             });
         });
     }
@@ -76,16 +78,17 @@ class AdditionalNotificationTypesTest extends TestCase
         ]);
 
         $creator = User::factory()->create(['office_id' => $office1->id]);
-        $creator->assignRole('Viewer');
+        $creator->setCurrentSsoRole(SsoRole::Guest);
 
         $endorser = User::factory()->create(['office_id' => $office1->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $receiver = User::factory()->create(['office_id' => $office2->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
         $admin = User::factory()->create(['office_id' => $office1->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
+        $this->directoryAdminIds[] = $admin->id;
 
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
 
@@ -154,7 +157,8 @@ class AdditionalNotificationTypesTest extends TestCase
             $setup['transaction'],
             $setup['endorser'],
             $setup['actionTaken']->id,
-            $setup['office2']->id
+            $setup['office2']->id,
+            $setup['transaction']->reference_number
         );
 
         // Update transaction state for receive
@@ -163,7 +167,8 @@ class AdditionalNotificationTypesTest extends TestCase
         // Receive at office2
         $this->service->receive(
             $setup['transaction'],
-            $setup['receiver']
+            $setup['receiver'],
+            $setup['transaction']->reference_number
         );
 
         Event::assertDispatched(TransactionReceived::class);

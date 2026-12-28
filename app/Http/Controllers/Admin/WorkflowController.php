@@ -13,6 +13,7 @@ use App\Models\Workflow;
 use App\Services\WorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,7 +30,7 @@ class WorkflowController extends Controller
     {
         $query = Workflow::query()
             ->withCount('steps')
-            ->with('steps.office');
+            ->with('steps.office', 'steps.substeps.office');
 
         // Filter by category
         if ($request->filled('category')) {
@@ -125,7 +126,7 @@ class WorkflowController extends Controller
      */
     public function show(Workflow $workflow): Response
     {
-        $workflow->load('steps.office', 'steps.actionTaken', 'createdBy');
+        $workflow->load('steps.office', 'steps.actionTaken', 'steps.substeps.office', 'steps.substeps.actionTaken', 'createdBy');
 
         $totalExpectedDays = $workflow->steps->sum('expected_days');
 
@@ -140,7 +141,7 @@ class WorkflowController extends Controller
      */
     public function edit(Workflow $workflow): Response
     {
-        $workflow->load('steps.office');
+        $workflow->load('steps.office', 'steps.substeps.office');
 
         $offices = Office::where('is_active', true)->whereNotNull('sso_id')
             ->orderBy('name')
@@ -160,6 +161,7 @@ class WorkflowController extends Controller
             'actionTakenOptions' => $actionTakenOptions,
             'creationActionTakenMap' => $creationActionTakenMap,
             'hasActiveTransactions' => $hasActiveTransactions,
+            'hasTransactions' => $this->workflowService->hasTransactions($workflow),
         ]);
     }
 
@@ -191,36 +193,39 @@ class WorkflowController extends Controller
      */
     public function destroy(Workflow $workflow): RedirectResponse
     {
-        // Check if workflow can be deleted
-        if (! $this->workflowService->canDelete($workflow)) {
+        return DB::transaction(function () use ($workflow) {
+            $workflow = Workflow::whereKey($workflow->id)->lockForUpdate()->firstOrFail();
+            // Check if workflow can be deleted
+            if (! $this->workflowService->canDelete($workflow)) {
+                return redirect()
+                    ->route('admin.workflows.index')
+                    ->with('error', 'Cannot delete workflow that is referenced by transactions.');
+            }
+
+            // Check if workflow can be deactivated (soft delete)
+            if (! $this->workflowService->canDeactivate($workflow)) {
+                return redirect()
+                    ->route('admin.workflows.index')
+                    ->with('error', 'Cannot deactivate the only active workflow for this category.');
+            }
+
+            // If no transactions reference this workflow, hard delete
+            if ($this->workflowService->canDelete($workflow)) {
+                $workflow->steps()->delete();
+                $workflow->delete();
+
+                return redirect()
+                    ->route('admin.workflows.index')
+                    ->with('success', 'Workflow deleted successfully.');
+            }
+
+            // Otherwise, soft delete (deactivate)
+            $workflow->update(['is_active' => false]);
+
             return redirect()
                 ->route('admin.workflows.index')
-                ->with('error', 'Cannot delete workflow that is referenced by transactions.');
-        }
-
-        // Check if workflow can be deactivated (soft delete)
-        if (! $this->workflowService->canDeactivate($workflow)) {
-            return redirect()
-                ->route('admin.workflows.index')
-                ->with('error', 'Cannot deactivate the only active workflow for this category.');
-        }
-
-        // If no transactions reference this workflow, hard delete
-        if ($this->workflowService->canDelete($workflow)) {
-            $workflow->steps()->delete();
-            $workflow->delete();
-
-            return redirect()
-                ->route('admin.workflows.index')
-                ->with('success', 'Workflow deleted successfully.');
-        }
-
-        // Otherwise, soft delete (deactivate)
-        $workflow->update(['is_active' => false]);
-
-        return redirect()
-            ->route('admin.workflows.index')
-            ->with('success', 'Workflow deactivated successfully.');
+                ->with('success', 'Workflow deactivated successfully.');
+        });
     }
 
     /**

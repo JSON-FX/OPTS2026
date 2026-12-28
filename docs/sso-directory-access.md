@@ -4,18 +4,22 @@ SSO is the source of operational offices, employee identity, office assignment, 
 
 ## Roles
 
-| SSO role for OPTS | OPTS access | Capabilities |
-| --- | --- | --- |
-| guest | Viewer | Dashboard, procurement/transaction details, timelines, and activity. No procurement mutations, endorsement, receipt, completion, or administration. Use this grant for a Mayor who needs overview access. |
-| standard | Endorser | Viewer access plus procurement/document management. An active SSO office is required. Endorse, receive, and complete only when the transaction is at that office. |
-| administrator | Administrator | Configuration and reference administration. Business processing still requires an active assigned office; office handoffs require the matching office. |
-| super_administrator | Administrator | Same OPTS application capabilities as Administrator. Central SSO privileges are not exposed through OPTS. |
+| SSO role for OPTS | Capabilities |
+| --- | --- |
+| guest | Dashboard, procurement/transaction details, timelines, and activity. No procurement mutations, endorsement, receipt, completion, or administration. |
+| standard | Viewing plus procurement/document management. An active SSO office is required. Endorse, receive, and complete only when the transaction is at that office. |
+| administrator | Configuration and reference administration. Business processing still requires an active assigned office; office handoffs require the matching office. |
+| super_administrator | Same OPTS capabilities as administrator. Central SSO administration is not exposed through OPTS. |
 
-Job title never determines permission. Grants and office assignments are changed in SSO. Unknown roles, inactive/deleted employees, unfinished password setup, missing grants, and revoked sessions cannot establish access. Current authorization and directory eligibility are checked on each authenticated request before local role checks, including broadcast authorization. Logout remains available during an SSO outage.
+Job title never determines permission. Grants and office assignments are changed in SSO. Unknown roles, inactive/deleted employees, unfinished password setup, missing grants, and revoked sessions cannot establish access. Each protected request obtains current application authorization before checking business capabilities, including broadcast authorization. Logout remains available during an SSO outage.
+
+There is no second assigned OPTS role. `SsoRole` contains only the four upstream roles. A User receives transient authority only after the current request verifies its own app-scoped token and UUID. Saved `sso_role` is profile/history metadata; reading it from the database grants nothing. Authority is cleared before and after protected requests. Identical authorize calls are reused only within one request for the same API, client credentials and token. Reloaded/serialized user models have no trusted role.
+
+Spatie assignments and historical permission tables remain intact for audit history. The User trait, route middleware, active role assignment calls, role-edit artifacts and default role seeding are retired. Existing local primary keys, document ownership rules, office/workflow scope, state transitions and audit actor foreign keys are preserved. No role-history deletion or user reconciliation migration is required.
 
 ## Information displayed
 
-Administrators can search the live application-scoped directory. It contains UUID, full name, initials, SSO role, mapped OPTS role, office abbreviation/name, and designation. SSO does not provide other users' email, username, private profile, or other applications' grants. Ordinary users see their own profile and the actor names needed for business history. The directory is never used as a cached permission list.
+Administrators can search the live application-scoped directory. It contains UUID, full name, initials, current SSO role, a capability description, office abbreviation/name, and designation. SSO does not provide other users' email, username, private profile, or other applications' grants. Ordinary users see their own profile and the actor names needed for business history. The directory is never used as a cached permission list.
 
 Office dropdowns display abbreviations. Transaction timelines retain full office names. Historical records retain their local office/user keys; name labels reflect the synchronized reference record. Missing or inactive offices remain available in history and the admin mapping view but cannot be selected for new assignments.
 
@@ -41,10 +45,14 @@ Directory requests use client credentials only on the OPTS server. The server fi
 
 ## Deployment configuration
 
-Set the OPTS consumer application in SSO to **100 requests per minute** in every environment (Portal → Applications → Configure → Requests per minute). This is the application's `rate_limit_per_minute`, not an OPTS environment variable or a global limit for other SSO consumers. Confirm the setting when registering or updating the consumer during deployment. The local application was updated to 100 on 2026-10-14; deployment environments must receive the same setting when this integration is deployed.
+The prior local acceptance run recorded a 100-request/minute consumer limit. This is historical evidence, not authorization to change a current limit. Inspect the target registration during separately authorized release preparation. No rate-limit, registration or grant changes are part of this implementation.
 
 The limit is shared by all users of this consumer. Fresh session and directory eligibility checks remain mandatory; throttling fails closed and does not enable a cached permission fallback. Capacity should be checked during the pilot.
 
+Login state has a ten-minute lifetime and is consumed once. The server validates the exchange's bearer type and positive or explicit-null expiry. Local access expires absolutely after the shorter of that expiry, the configured session lifetime, and eight hours. Existing sessions without this bounded-expiry marker must sign in again after cutover; no token is resurrected. Cookie configuration must remain private to the consumer's host. Callbacks are not cached, do not send a referrer, and accept only safe local return paths.
+
+401/403 authorization denial ends local access. Timeout, network, rate-limit and server failures withhold protected content and provide a bounded manual retry. Failure cooldowns store no positive permission. A retry of a failed mutation returns to a safe GET page rather than replaying the write.
+
 ## Testing
 
-Domain test fixtures use synthetic SSO IDs and disable only the external-session middleware. `SSOAuthenticationTest` enables it and tests real enforcement with fake HTTP responses. Directory/client/sync tests cover privacy, pagination, conflicting mappings, failed reads, inactive offices, and role changes. Browser MVP tests use local SSO demo accounts, with no real purchase or payment.
+Domain test fixtures use synthetic SSO IDs and explicit transient SSO-role context while isolating the transport middleware. `SSOAuthenticationTest` and `SsoOnlyAuthorizationTest` enable real middleware with isolated HTTP fixtures. Directory/client/sync tests cover privacy, pagination, conflicting mappings, failed reads, inactive offices, role changes, revocation, request budgets and upstream failures. Real Browser/Computer acceptance is reported separately and requires an existing OPTS grant and eligible office. Connect membership alone grants no OPTS access.

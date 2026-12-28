@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\ActionTaken;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -25,12 +26,6 @@ use Tests\TestCase;
 class BroadcastNotificationTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
 
     protected function createTestSetup(): array
     {
@@ -59,16 +54,16 @@ class BroadcastNotificationTest extends TestCase
         ]);
 
         $creator = User::factory()->create(['office_id' => $office1->id]);
-        $creator->assignRole('Viewer');
+        $creator->setCurrentSsoRole(SsoRole::Guest);
 
         $endorser = User::factory()->create(['office_id' => $office1->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $receiver = User::factory()->create(['office_id' => $office2->id]);
-        $receiver->assignRole('Endorser');
+        $receiver->setCurrentSsoRole(SsoRole::Standard);
 
         $admin = User::factory()->create(['office_id' => $office1->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $actionTaken = ActionTaken::factory()->create(['is_active' => true]);
 

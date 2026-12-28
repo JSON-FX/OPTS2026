@@ -17,6 +17,15 @@ class ActionTaken extends Model
         'is_active',
     ];
 
+    protected static function booted(): void
+    {
+        static::updating(function (self $action) {
+            if ($action->isDirty('description') && $action->epa_stage === 'pre_award') {
+                $action->epa_stage = 'unclassified';
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [

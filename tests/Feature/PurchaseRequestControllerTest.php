@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\FundType;
 use App\Models\Office;
 use App\Models\Procurement;
@@ -24,13 +25,13 @@ class PurchaseRequestControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
+        $this->travelTo(now()->setDate(2026, 10, 15));
     }
 
     public function test_create_route_returns_inertia_page_for_endorser(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $fundTypes = FundType::factory()->count(3)->create();
@@ -49,7 +50,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_create_route_forbidden_for_viewer(): void
     {
         $viewer = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $procurement = Procurement::factory()->create();
 
@@ -62,7 +63,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_store_creates_transaction_and_purchase_request(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create(['status' => 'Created']);
         $fundType = FundType::factory()->create();
@@ -98,7 +99,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_store_transitions_procurement_status_to_in_progress(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create(['status' => 'Created']);
         $fundType = FundType::factory()->create();
@@ -121,7 +122,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_store_fails_when_pr_already_exists(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $fundType = FundType::factory()->create();
@@ -154,7 +155,7 @@ class PurchaseRequestControllerTest extends TestCase
     {
         $office = Office::factory()->create();
         $endorser = User::factory()->create(['office_id' => $office->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
         $procurement = Procurement::factory()->create();
         $fundType = FundType::factory()->create();
         $workflow = Workflow::factory()->create([
@@ -204,7 +205,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_show_route_returns_pr_details_with_relationships(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $procurement = Procurement::factory()->create();
         $fundType = FundType::factory()->create();
@@ -232,7 +233,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_edit_route_returns_inertia_page_for_administrator(): void
     {
         $admin = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $transaction = Transaction::factory()->create(['category' => 'PR']);
         $pr = PurchaseRequest::factory()->create(['transaction_id' => $transaction->id]);
@@ -251,7 +252,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_update_modifies_fund_type(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $oldFundType = FundType::factory()->create();
         $newFundType = FundType::factory()->create();
@@ -282,7 +283,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_destroy_soft_deletes_pr_and_transaction(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $transaction = Transaction::factory()->create([
@@ -303,7 +304,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_destroy_fails_when_po_exists(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $prTransaction = Transaction::factory()->create([
@@ -330,7 +331,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_viewer_cannot_create_pr(): void
     {
         $viewer = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $procurement = Procurement::factory()->create();
         $fundType = FundType::factory()->create();
@@ -350,7 +351,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_viewer_can_view_pr(): void
     {
         $viewer = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $transaction = Transaction::factory()->create(['category' => 'PR']);
         $pr = PurchaseRequest::factory()->create(['transaction_id' => $transaction->id]);
@@ -364,7 +365,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_administrator_can_create_pr(): void
     {
         $admin = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $procurement = Procurement::factory()->create(['status' => 'Created']);
         $fundType = FundType::factory()->create();
@@ -382,12 +383,12 @@ class PurchaseRequestControllerTest extends TestCase
         $this->assertDatabaseHas('transactions', ['procurement_id' => $procurement->id, 'category' => 'PR']);
     }
 
-    // Story 2.6: Manual Reference Number Tests
+    // Automatic reference numbering and compatibility coverage.
 
-    public function test_store_with_manual_reference_number_creates_correct_format(): void
+    public function test_store_with_automatic_reference_number_creates_correct_format(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create(['status' => 'Created']);
         $fundType = FundType::factory()->create(['abbreviation' => 'GAA']);
@@ -395,7 +396,7 @@ class PurchaseRequestControllerTest extends TestCase
         $response = $this->actingAs($endorser)
             ->post(route('procurements.purchase-requests.store', $procurement), [
                 'fund_type_id' => $fundType->id,
-                'ref_year' => '2025',
+                'ref_year' => '2026',
                 'ref_month' => '10',
                 'ref_number' => '001',
                 'is_continuation' => false,
@@ -406,15 +407,15 @@ class PurchaseRequestControllerTest extends TestCase
         $this->assertDatabaseHas('transactions', [
             'procurement_id' => $procurement->id,
             'category' => 'PR',
-            'reference_number' => 'PR-GAA-2025-10-001',
+            'reference_number' => "PR-GAA-{$procurement->endUser->abbreviation}-2026-10-001",
             'is_continuation' => false,
         ]);
     }
 
-    public function test_store_with_continuation_flag_adds_cont_prefix(): void
+    public function test_store_with_continuation_flag_keeps_standard_pr_number(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create(['status' => 'Created']);
         $fundType = FundType::factory()->create(['abbreviation' => 'SEF']);
@@ -422,7 +423,7 @@ class PurchaseRequestControllerTest extends TestCase
         $response = $this->actingAs($endorser)
             ->post(route('procurements.purchase-requests.store', $procurement), [
                 'fund_type_id' => $fundType->id,
-                'ref_year' => '2024',
+                'ref_year' => '2026',
                 'ref_month' => '12',
                 'ref_number' => '9999',
                 'is_continuation' => true,
@@ -430,15 +431,15 @@ class PurchaseRequestControllerTest extends TestCase
 
         $response->assertRedirect(route('procurements.show', $procurement));
 
-        $transaction = Transaction::where('reference_number', 'CONT-PR-SEF-2024-12-9999')->first();
+        $transaction = Transaction::where('reference_number', "PR-SEF-{$procurement->endUser->abbreviation}-2026-12-001")->first();
         $this->assertNotNull($transaction);
         $this->assertTrue((bool) $transaction->is_continuation);
     }
 
-    public function test_store_rejects_duplicate_reference_number(): void
+    public function test_store_assigns_unique_numbers_for_repeated_client_suggestions(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement1 = Procurement::factory()->create();
         $procurement2 = Procurement::factory()->create();
@@ -448,29 +449,30 @@ class PurchaseRequestControllerTest extends TestCase
         $this->actingAs($endorser)
             ->post(route('procurements.purchase-requests.store', $procurement1), [
                 'fund_type_id' => $fundType->id,
-                'ref_year' => '2025',
+                'ref_year' => '2026',
                 'ref_month' => '10',
                 'ref_number' => '001',
                 'is_continuation' => false,
             ]);
 
-        // Attempt duplicate
+        // Reuse a stale client suggestion. The server still allocates the next number.
         $response = $this->actingAs($endorser)
             ->post(route('procurements.purchase-requests.store', $procurement2), [
                 'fund_type_id' => $fundType->id,
-                'ref_year' => '2025',
+                'ref_year' => '2026',
                 'ref_month' => '10',
                 'ref_number' => '001',
                 'is_continuation' => false,
             ]);
 
-        $response->assertSessionHasErrors('ref_number');
+        $response->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('transactions', ['procurement_id' => $procurement2->id, 'reference_number' => "PR-GAA-{$procurement2->endUser->abbreviation}-2026-10-002"]);
     }
 
     public function test_store_validates_year_must_be_4_digits(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $fundType = FundType::factory()->create();
@@ -490,7 +492,7 @@ class PurchaseRequestControllerTest extends TestCase
     public function test_store_validates_month_must_be_01_to_12(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $procurement = Procurement::factory()->create();
         $fundType = FundType::factory()->create();
@@ -507,10 +509,10 @@ class PurchaseRequestControllerTest extends TestCase
         $response->assertSessionHasErrors('ref_month');
     }
 
-    public function test_update_changes_reference_number_with_new_components(): void
+    public function test_update_preserves_reference_number_with_new_components(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $fundType1 = FundType::factory()->create(['abbreviation' => 'GAA']);
         $fundType2 = FundType::factory()->create(['abbreviation' => 'SEF']);
@@ -538,14 +540,14 @@ class PurchaseRequestControllerTest extends TestCase
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
-            'reference_number' => 'PR-SEF-2025-11-002',
+            'reference_number' => 'PR-GAA-2025-10-001',
         ]);
     }
 
-    public function test_update_rejects_duplicate_reference_number(): void
+    public function test_update_ignores_attempt_to_use_another_pr_reference(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $fundType = FundType::factory()->create(['abbreviation' => 'GAA']);
 
@@ -569,7 +571,7 @@ class PurchaseRequestControllerTest extends TestCase
             'fund_type_id' => $fundType->id,
         ]);
 
-        // Attempt to update PR2 to use PR1's reference number
+        // Attempt to update PR2 to use PR1's reference number. The immutable reference stays unchanged.
         $response = $this->actingAs($endorser)
             ->put(route('purchase-requests.update', $pr2), [
                 'fund_type_id' => $fundType->id,
@@ -579,6 +581,7 @@ class PurchaseRequestControllerTest extends TestCase
                 'is_continuation' => false,
             ]);
 
-        $response->assertSessionHasErrors('ref_number');
+        $response->assertSessionHasNoErrors();
+        $this->assertSame('PR-GAA-2025-10-002', $transaction2->fresh()->reference_number);
     }
 }

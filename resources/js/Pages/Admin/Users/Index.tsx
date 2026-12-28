@@ -45,11 +45,11 @@ export default function Index({ directory, filters }: Props) {
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-sm">
                                 <caption className="sr-only">SSO roles and their OPTS permissions</caption>
-                                <thead><tr className="border-b"><th className="p-2">SSO role</th><th className="p-2">OPTS role</th><th className="p-2">Access</th></tr></thead>
+                                <thead><tr className="border-b"><th className="p-2">SSO role</th><th className="p-2">OPTS capability</th><th className="p-2">Access</th></tr></thead>
                                 <tbody className="divide-y">
-                                    <tr><td className="p-2">Guest</td><td className="p-2">Viewer</td><td className="p-2">View dashboards and procurement details. Cannot create, receive, endorse or complete transactions.</td></tr>
-                                    <tr><td className="p-2">Standard</td><td className="p-2">Endorser</td><td className="p-2">Manage procurement records. Receive, endorse and complete transactions assigned to their active office.</td></tr>
-                                    <tr><td className="p-2">Administrator / Super administrator</td><td className="p-2">Administrator</td><td className="p-2">Manage workflows and configuration, view directories and process transactions under office eligibility rules.</td></tr>
+                                    <tr><td className="p-2">Guest</td><td className="p-2">View records</td><td className="p-2">View dashboards and procurement details. Cannot create, receive, endorse or complete transactions.</td></tr>
+                                    <tr><td className="p-2">Standard</td><td className="p-2">Process records</td><td className="p-2">Create and manage records with an active assigned office. Receive, endorse and complete transactions under office and workflow rules.</td></tr>
+                                    <tr><td className="p-2">Administrator / Super administrator</td><td className="p-2">Administer OPTS</td><td className="p-2">Manage workflows and configuration, view directories and process transactions under office eligibility rules.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -70,7 +70,7 @@ export default function Index({ directory, filters }: Props) {
                                         <tr key={user.uuid}>
                                             <td className="p-3 font-medium">{user.full_name}</td>
                                             <td className="p-3 capitalize">{user.role.replace(/_/g, ' ')}</td>
-                                            <td className="p-3"><Badge variant={user.opts_role === 'Administrator' ? 'default' : 'secondary'}>{user.opts_role}</Badge></td>
+                                            <td className="p-3"><Badge variant={user.access_label === 'Administer OPTS' ? 'default' : 'secondary'}>{user.access_label}</Badge></td>
                                             <td className="p-3" title={user.office_name ?? undefined}>{user.office_abbreviation ?? 'No office assigned'}</td>
                                             <td className="p-3">{user.position_title ?? 'No position assigned'}</td>
                                         </tr>

@@ -14,6 +14,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
 COPY . .
+COPY --from=composer /app/vendor/tightenco/ziggy ./vendor/tightenco/ziggy
 # Public Reverb settings are rendered at runtime, so the image is portable.
 RUN npm run build
 

@@ -1,0 +1,20 @@
+{
+  "app": "opts",
+  "environment": "production",
+  "domain": "opts.lguquezon.local",
+  "source_sha": "029ba0416daf0d5670a304ccb3c1379aac14c236",
+  "image_tag": "mis-opts:029ba0416daf0d5670a304ccb3c1379aac14c236",
+  "workflow_run_id": 38664599355,
+  "run_attempt": 1,
+  "artifact_id": 11940726456,
+  "artifact_name": "mis-image-029ba0416daf0d5670a304ccb3c1379aac14c236",
+  "artifact_digest": "sha256:151b8ac5b4b099f4fb0d1aea803d814fd471ee89883c4171d008ad839cadf790",
+  "archive_sha256": "9f54de6b89ec919ac533d6edce7524a35dfab79fc69d9c56d8bce9d615d0fd78",
+  "configuration_digest": "sha256:f311697f7808e6c913b1f50af9e762156e6ddbfa9ad3c95da2f64bc070325c7b",
+  "release_candidate_id": "029ba0416daf0d5670a304ccb3c1379aac14c236-38664599355-1-11940726456",
+  "docker_runtime_image_id": null,
+  "staging_verified": false,
+  "activation_approved": false,
+  "production_deployed": false,
+  "proxy_preparation": "Reuse verified existing wildcard certificate filenames; app image and other pinned config are unchanged."
+}

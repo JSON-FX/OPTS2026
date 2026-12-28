@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Enums\SsoRole;
 use App\Exceptions\InvalidStateTransitionException;
 use App\Models\Procurement;
 use App\Models\Transaction;
@@ -20,12 +21,6 @@ use Tests\TestCase;
 class TransactionStateMachineTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
 
     protected function createTransaction(string $status = 'Created'): Transaction
     {
@@ -156,7 +151,7 @@ class TransactionStateMachineTest extends TestCase
     {
         $transaction = $this->createTransaction('Created');
         $user = User::factory()->create();
-        $user->assignRole('Administrator');
+        $user->setCurrentSsoRole(SsoRole::Administrator);
         $sm = new TransactionStateMachine($transaction);
 
         $sm->transitionTo('In Progress', 'First endorsement', $user);
@@ -169,7 +164,7 @@ class TransactionStateMachineTest extends TestCase
     {
         $transaction = $this->createTransaction('In Progress');
         $user = User::factory()->create();
-        $user->assignRole('Administrator');
+        $user->setCurrentSsoRole(SsoRole::Administrator);
         $sm = new TransactionStateMachine($transaction);
 
         $sm->transitionTo('On Hold', 'Budget review needed', $user);
@@ -199,7 +194,7 @@ class TransactionStateMachineTest extends TestCase
     {
         $transaction = $this->createTransaction('In Progress');
         $user = User::factory()->create();
-        $user->assignRole('Administrator');
+        $user->setCurrentSsoRole(SsoRole::Administrator);
         $sm = new TransactionStateMachine($transaction);
 
         $sm->transitionTo('Completed', null, $user);

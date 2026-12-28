@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Http\Requests\StorePurchaseOrderRequest;
 use App\Http\Requests\StoreVoucherRequest;
 use App\Models\Office;
@@ -15,18 +16,21 @@ use App\Models\Supplier;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ProcurementBusinessRulesFeatureTest extends TestCase
 {
     use RefreshDatabase;
 
+    private array $usersByRole = [];
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-        foreach (['Viewer', 'Endorser', 'Administrator'] as $role) {
-            User::factory()->create(['office_id' => Office::factory()->create()->id])->assignRole($role);
+        foreach (SsoRole::cases() as $role) {
+            $this->usersByRole[$role->value] = User::factory()->create(['office_id' => Office::factory()->create()->id])
+                ->setCurrentSsoRole($role);
         }
     }
 
@@ -34,7 +38,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     {
         $procurement = $this->createProcurement();
 
-        $response = $this->actingAs(User::role('Endorser')->first())
+        $response = $this->actingAs($this->usersByRole['standard'])
             ->post(route('procurements.purchase-orders.store', $procurement), $this->poInput());
 
         $response->assertRedirect();
@@ -42,12 +46,46 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
         $this->assertDatabaseMissing('transactions', ['procurement_id' => $procurement->id, 'category' => 'PO']);
     }
 
-    public function test_po_validation_passes_when_pr_exists(): void
+    public static function unfinishedDocuments(): iterable
+    {
+        foreach (['Created', 'In Progress', 'On Hold', 'Cancelled'] as $status) {
+            yield "PR $status" => ['PO', 'purchase-orders', $status, 'Complete the purchase request before creating a purchase order.'];
+            yield "PO $status" => ['VCH', 'vouchers', $status, 'Complete the purchase order before creating a voucher.'];
+        }
+    }
+
+    #[DataProvider('unfinishedDocuments')]
+    public function test_incomplete_predecessor_blocks_workspace_form_and_save(string $category, string $resource, string $status, string $reason): void
     {
         $procurement = $this->createProcurement();
-        $this->createPurchaseRequest($procurement);
+        $pr = $this->createPurchaseRequest($procurement);
+        $previous = $pr;
+        if ($category === 'VCH') {
+            $pr->update(['status' => 'Completed']);
+            $previous = $this->createPurchaseOrder($procurement, $pr);
+        }
+        $previous->update(['status' => $status]);
 
-        $response = $this->actingAs(User::role('Endorser')->first())
+        $this->actingAs($this->usersByRole['standard']);
+        $this->get(route('procurements.show', $procurement))
+            ->assertInertia(fn ($page) => $page->where('canCreate'.$category, false));
+        $this->get(route("procurements.$resource.create", $procurement))
+            ->assertRedirect(route('procurements.show', $procurement))
+            ->assertSessionHas('error', $reason);
+        $input = $category === 'PO' ? $this->poInput() : ['payee' => 'Demo Payee', 'ref_month' => '10'];
+        $input['ref_year'] = now()->format('Y');
+        $this->post(route("procurements.$resource.store", $procurement), $input)
+            ->assertSessionHasErrors(['procurement' => $reason]);
+        $this->assertDatabaseMissing('transactions', ['procurement_id' => $procurement->id, 'category' => $category]);
+        $this->assertDatabaseCount('reference_sequences', 0);
+    }
+
+    public function test_po_validation_passes_when_pr_completed(): void
+    {
+        $procurement = $this->createProcurement();
+        $this->createPurchaseRequest($procurement)->update(['status' => 'Completed']);
+
+        $response = $this->actingAs($this->usersByRole['standard'])
             ->post(route('procurements.purchase-orders.store', $procurement), $this->poInput());
 
         $response->assertRedirect(route('procurements.show', $procurement));
@@ -60,9 +98,10 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
         $procurement = $this->createProcurement();
         $this->createPurchaseRequest($procurement);
 
-        $response = $this->actingAs(User::role('Endorser')->first())
+        $response = $this->actingAs($this->usersByRole['standard'])
             ->post(route('procurements.vouchers.store', $procurement), [
-                'reference_number' => 'VCH-TEST-001',
+                'ref_year' => '2026',
+                'ref_month' => '10',
                 'payee' => 'Demo Payee',
             ]);
 
@@ -71,15 +110,17 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
         $this->assertDatabaseMissing('transactions', ['procurement_id' => $procurement->id, 'category' => 'VCH']);
     }
 
-    public function test_vch_validation_passes_when_po_exists(): void
+    public function test_vch_validation_passes_when_po_completed(): void
     {
         $procurement = $this->createProcurement();
         $pr = $this->createPurchaseRequest($procurement);
-        $this->createPurchaseOrder($procurement, $pr);
+        $pr->update(['status' => 'Completed']);
+        $this->createPurchaseOrder($procurement, $pr)->update(['status' => 'Completed']);
 
-        $response = $this->actingAs(User::role('Endorser')->first())
+        $response = $this->actingAs($this->usersByRole['standard'])
             ->post(route('procurements.vouchers.store', $procurement), [
-                'reference_number' => 'VCH-TEST-001',
+                'ref_year' => '2026',
+                'ref_month' => '10',
                 'payee' => 'Demo Payee',
             ]);
 
@@ -103,7 +144,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     /** @test */
     public function authorization_fails_for_viewer_role_on_po_request(): void
     {
-        $user = User::role('Viewer')->first();
+        $user = $this->usersByRole['guest'];
         $procurement = $this->createProcurement();
 
         $request = StorePurchaseOrderRequest::createFrom(
@@ -117,7 +158,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     /** @test */
     public function authorization_passes_for_endorser_role_on_po_request(): void
     {
-        $user = User::role('Endorser')->first();
+        $user = $this->usersByRole['standard'];
         $procurement = $this->createProcurement();
 
         $request = StorePurchaseOrderRequest::createFrom(
@@ -131,7 +172,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     /** @test */
     public function authorization_fails_for_viewer_role_on_vch_request(): void
     {
-        $user = User::role('Viewer')->first();
+        $user = $this->usersByRole['guest'];
         $procurement = $this->createProcurement();
 
         $request = StoreVoucherRequest::createFrom(
@@ -145,7 +186,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
     /** @test */
     public function authorization_passes_for_administrator_role_on_vch_request(): void
     {
-        $user = User::role('Administrator')->first();
+        $user = $this->usersByRole['administrator'];
         $procurement = $this->createProcurement();
 
         $request = StoreVoucherRequest::createFrom(
@@ -158,7 +199,7 @@ class ProcurementBusinessRulesFeatureTest extends TestCase
 
     private function createProcurement(): Procurement
     {
-        $user = User::role('Endorser')->first();
+        $user = $this->usersByRole['standard'];
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
 

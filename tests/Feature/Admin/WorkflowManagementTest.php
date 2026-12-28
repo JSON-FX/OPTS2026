@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Admin;
 
+use App\Enums\SsoRole;
 use App\Models\Office;
 use App\Models\Transaction;
 use App\Models\TransactionAction;
@@ -11,7 +12,6 @@ use App\Models\User;
 use App\Models\Workflow;
 use App\Models\WorkflowStep;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class WorkflowManagementTest extends TestCase
@@ -28,20 +28,15 @@ class WorkflowManagementTest extends TestCase
     {
         parent::setUp();
 
-        // Seed roles
-        Role::create(['name' => 'Viewer', 'guard_name' => 'web']);
-        Role::create(['name' => 'Endorser', 'guard_name' => 'web']);
-        Role::create(['name' => 'Administrator', 'guard_name' => 'web']);
-
         // Create users with roles
         $this->admin = User::factory()->create();
-        $this->admin->assignRole('Administrator');
+        $this->admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $this->viewer = User::factory()->create();
-        $this->viewer->assignRole('Viewer');
+        $this->viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $this->endorser = User::factory()->create();
-        $this->endorser->assignRole('Endorser');
+        $this->endorser->setCurrentSsoRole(SsoRole::Standard);
     }
 
     // ==================== RBAC Tests ====================
@@ -502,7 +497,7 @@ class WorkflowManagementTest extends TestCase
 
     // ==================== Smart Sync Update Tests ====================
 
-    public function test_update_preserves_transaction_current_step_id(): void
+    public function test_used_route_rejects_changes_and_preserves_transaction_current_step_id(): void
     {
         $workflow = Workflow::factory()->pr()->create();
         $offices = Office::factory()->count(3)->create();
@@ -537,18 +532,18 @@ class WorkflowManagementTest extends TestCase
             ],
         ]);
 
-        $response->assertRedirect('/admin/workflows');
+        $response->assertSessionHasErrors('steps');
 
         // Transaction's current_step_id should still point to the same step record
         // (positional sync preserves step IDs at each position)
         $transaction->refresh();
         $this->assertEquals($step2->id, $transaction->current_step_id);
 
-        // Step2 (position 2) should have updated office and expected_days
+        // Step2 (position 2) must retain its original office and expected days
         $step2->refresh();
         $this->assertEquals(2, $step2->step_order);
-        $this->assertEquals(7, $step2->expected_days);
-        $this->assertEquals($offices[2]->id, $step2->office_id);
+        $this->assertEquals(3, $step2->expected_days);
+        $this->assertEquals($offices[1]->id, $step2->office_id);
     }
 
     public function test_update_can_add_new_steps_to_workflow(): void
@@ -638,7 +633,7 @@ class WorkflowManagementTest extends TestCase
         $this->assertDatabaseHas('workflow_steps', ['id' => $step3->id]);
     }
 
-    public function test_can_remove_step_with_only_completed_transactions(): void
+    public function test_cannot_remove_step_with_completed_transactions(): void
     {
         $workflow = Workflow::factory()->pr()->create();
         $offices = Office::factory()->count(3)->create();
@@ -678,19 +673,19 @@ class WorkflowManagementTest extends TestCase
             ],
         ]);
 
-        $response->assertRedirect('/admin/workflows');
+        $response->assertSessionHasErrors('steps');
 
-        // Step should be deleted
-        $this->assertDatabaseMissing('workflow_steps', ['id' => $step3->id]);
+        // Completed documents retain their original route.
+        $this->assertDatabaseHas('workflow_steps', ['id' => $step3->id]);
 
-        // Transaction's current_step_id should be nullified
+        // The historical current step stays linked.
         $this->assertDatabaseHas('transactions', [
             'workflow_id' => $workflow->id,
-            'current_step_id' => null,
+            'current_step_id' => $step3->id,
         ]);
     }
 
-    public function test_transaction_action_workflow_step_id_nullified_for_removed_steps(): void
+    public function test_route_changes_preserve_historical_action_step_links(): void
     {
         $workflow = Workflow::factory()->pr()->create();
         $offices = Office::factory()->count(3)->create();
@@ -736,11 +731,11 @@ class WorkflowManagementTest extends TestCase
             ],
         ]);
 
-        $response->assertRedirect('/admin/workflows');
+        $response->assertSessionHasErrors('steps');
 
-        // The action's workflow_step_id should be nullified
+        // Historical actions retain their original step references.
         $action->refresh();
-        $this->assertNull($action->workflow_step_id);
+        $this->assertEquals($step3->id, $action->workflow_step_id);
 
         // But the transaction's current_step_id (at step1) should be preserved
         $transaction->refresh();

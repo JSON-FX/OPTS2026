@@ -1,3 +1,4 @@
+import SubworkflowDetails from '@/Components/SubworkflowDetails';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link } from '@inertiajs/react';
 import { PageProps } from '@/types';
@@ -198,6 +199,7 @@ export default function Show({ auth, workflow, totalExpectedDays }: Props) {
                                                         </p>
                                                     )}
 
+                                                    <SubworkflowDetails substeps={step.substeps} />
                                                     {/* Progress bar for expected days proportion */}
                                                     <div className="mt-2">
                                                         <Progress value={daysPercent} className="h-1" />

@@ -2,13 +2,19 @@
 
 namespace App\Services;
 
+use App\Enums\SsoRole;
 use App\Exceptions\SSOUnavailableException;
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Throwable;
 
 class SSOService
 {
@@ -42,37 +48,12 @@ class SSOService
         ]);
     }
 
-    public function validateToken(string $token): ?array
+    /** @return array{access_token: string, expires_in: int|null}|null */
+    public function exchangeCode(string $code): ?array
     {
+        $this->checkCooldown();
         try {
-            $response = Http::withHeaders([
-                'X-Client-ID' => $this->clientId,
-                'X-Client-Secret' => $this->clientSecret,
-            ])->post($this->apiUrl.'/api/v1/sso/validate', [
-                'token' => $token,
-            ]);
-
-            if ($response->successful()) {
-                return $response->json();
-            }
-
-            Log::warning('SSO token validation failed', [
-                'status' => $response->status(),
-                'body' => $response->body(),
-            ]);
-
-            return null;
-        } catch (\Exception $e) {
-            Log::error('SSO token validation error', ['error' => $e->getMessage()]);
-
-            return null;
-        }
-    }
-
-    public function exchangeCode(string $code): ?string
-    {
-        try {
-            $response = Http::withHeaders([
+            $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(3)->timeout(10)->withHeaders([
                 'X-Client-ID' => $this->clientId,
                 'X-Client-Secret' => $this->clientSecret,
             ])->post($this->apiUrl.'/api/v1/sso/exchange', [
@@ -80,24 +61,55 @@ class SSOService
                 'redirect_uri' => $this->redirectUri,
             ]);
 
-            return $response->successful() ? $response->json('access_token') : null;
-        } catch (\Exception $e) {
-            Log::warning('SSO code exchange failed', ['error' => $e->getMessage()]);
-
+        } catch (ConnectionException $e) {
+            throw $this->unavailable('SSO code exchange is unavailable.', previous: $e);
+        }
+        if (in_array($response->status(), [400, 401, 403, 404, 422], true)) {
             return null;
         }
+        if (! $response->successful()) {
+            throw $this->unavailable('SSO code exchange is unavailable.', $response->header('Retry-After'));
+        }
+        $payload = $response->json();
+        if (! is_array($payload) || ! is_string($payload['access_token'] ?? null)
+            || trim($payload['access_token']) === '' || ! is_string($payload['token_type'] ?? null)
+            || strcasecmp($payload['token_type'], 'Bearer') !== 0
+            || ! array_key_exists('expires_in', $payload)
+            || ($payload['expires_in'] !== null && (! is_int($payload['expires_in']) || $payload['expires_in'] < 1))) {
+            throw new SSOUnavailableException('SSO returned an invalid exchange response.', retryAfter: 2);
+        }
+
+        return Arr::only($payload, ['access_token', 'expires_in']);
+    }
+
+    public function authorizeForRequest(Request $request, string $token): ?array
+    {
+        $key = self::class.':authorization:'.hash('sha256', json_encode([
+            $this->apiUrl, $this->clientId, $this->clientSecret, $token,
+        ], JSON_THROW_ON_ERROR));
+        if ($request->attributes->has($key)) {
+            return $request->attributes->get($key);
+        }
+
+        $authorization = $this->authorize($token);
+        if (($authorization['authorized'] ?? false) === true) {
+            $request->attributes->set($key, $authorization);
+        }
+
+        return $authorization;
     }
 
     public function authorize(string $token): ?array
     {
+        $this->checkCooldown();
         try {
-            $response = Http::acceptJson()->connectTimeout(3)->timeout(10)->withHeaders([
+            $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(3)->timeout(10)->withHeaders([
                 'X-Client-ID' => $this->clientId,
                 'X-Client-Secret' => $this->clientSecret,
             ])->post($this->apiUrl.'/api/v1/sso/authorize', ['token' => $token]);
         } catch (ConnectionException $e) {
             Log::warning('SSO upstream request failed.', ['endpoint' => '/sso/authorize', 'status' => 'connection_error']);
-            throw new SSOUnavailableException('SSO authorization is unavailable. Please retry.', 0, $e);
+            throw $this->unavailable('SSO authorization is unavailable. Please retry.', previous: $e);
         }
 
         if (! $response->successful()) {
@@ -111,7 +123,13 @@ class SSOService
             return null;
         }
         if (! $response->successful() || ! is_array($response->json()) || ! is_bool($response->json('authorized'))) {
-            throw new SSOUnavailableException('SSO authorization is unavailable. Please retry.');
+            throw $this->unavailable('SSO authorization is unavailable. Please retry.', $response->header('Retry-After'));
+        }
+
+        if ($response->json('authorized') === true
+            && (! is_string($response->json('role')) || SsoRole::tryFrom($response->json('role')) === null
+                || ! is_string($response->json('employee.uuid')) || ! Str::isUuid($response->json('employee.uuid')))) {
+            return null;
         }
 
         return $response->json();
@@ -167,14 +185,15 @@ class SSOService
 
     private function directoryRequest(string $path, array $query = [], bool $allowMissing = false): ?array
     {
+        $this->checkCooldown();
         try {
-            $response = Http::acceptJson()->connectTimeout(3)->timeout(10)->withHeaders([
+            $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(3)->timeout(10)->withHeaders([
                 'X-Client-ID' => $this->clientId,
                 'X-Client-Secret' => $this->clientSecret,
             ])->get($this->apiUrl.'/api/v1'.$path, $query);
         } catch (ConnectionException $e) {
             Log::warning('SSO upstream request failed.', ['endpoint' => $this->safeEndpoint($path), 'status' => 'connection_error']);
-            throw new SSOUnavailableException('SSO directory is unavailable. Please retry.', 0, $e);
+            throw $this->unavailable('SSO directory is unavailable. Please retry.', previous: $e);
         }
         if (! $response->successful()) {
             Log::warning('SSO upstream request failed.', [
@@ -183,14 +202,70 @@ class SSOService
                 'retry_after' => $response->header('Retry-After'),
             ]);
         }
-        if ($allowMissing && $response->status() === 404) {
+        if ($allowMissing && in_array($response->status(), [401, 403, 404], true)) {
             return null;
         }
         if (! $response->successful() || ! is_array($response->json())) {
-            throw new SSOUnavailableException('SSO directory is unavailable. Please retry.');
+            // A denied employee/client is not evidence of a shared upstream outage.
+            if (in_array($response->status(), [401, 403], true)) {
+                throw new SSOUnavailableException('SSO directory is unavailable. Please retry.');
+            }
+            throw $this->unavailable('SSO directory is unavailable. Please retry.', $response->header('Retry-After'));
         }
 
         return $response->json();
+    }
+
+    private function cooldownKey(): string
+    {
+        return 'opts:sso-unavailable:'.hash('sha256', $this->apiUrl.'|'.$this->clientId);
+    }
+
+    private function checkCooldown(): void
+    {
+        try {
+            $until = Cache::get($this->cooldownKey());
+        } catch (Throwable $exception) {
+            throw new SSOUnavailableException('SSO availability checks are unavailable. Please retry.', previous: $exception, retryAfter: 2);
+        }
+        if (is_int($until) && $until > now()->timestamp) {
+            throw new SSOUnavailableException('SSO is temporarily unavailable. Please retry.', retryAfter: min(300, $until - now()->timestamp));
+        }
+    }
+
+    private function unavailable(string $message, ?string $retryAfter = null, ?Throwable $previous = null): SSOUnavailableException
+    {
+        $delay = $this->retryDelay($retryAfter);
+        try {
+            // Store failures only. Concurrent short failures must not shorten a rate-limit delay.
+            Cache::lock($this->cooldownKey().':lock', 5)->block(1, function () use (&$delay) {
+                $existing = Cache::get($this->cooldownKey());
+                $delay = max($delay, is_int($existing) ? min(300, $existing - now()->timestamp) : 0);
+                Cache::put($this->cooldownKey(), now()->timestamp + $delay, $delay);
+            });
+        } catch (Throwable) {
+            Log::warning('SSO failure cooldown could not be stored.');
+        }
+
+        return new SSOUnavailableException($message, previous: $previous, retryAfter: $delay);
+    }
+
+    private function retryDelay(?string $value): int
+    {
+        $value = trim($value ?? '');
+        if (strlen($value) > 128 || str_contains($value, "\0")) {
+            return 2;
+        }
+        if (preg_match('/\A[0-9]{1,10}\z/', $value)) {
+            return max(1, min(300, (int) $value));
+        }
+        $date = DateTimeImmutable::createFromFormat(DATE_RFC7231, $value, new DateTimeZone('UTC'));
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($date !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+            return max(1, min(300, $date->getTimestamp() - now()->timestamp));
+        }
+
+        return 2;
     }
 
     private function safeEndpoint(string $path): string
@@ -263,24 +338,14 @@ class SSOService
     public function logout(string $token): bool
     {
         try {
-            $response = Http::withToken($token)
+            $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(3)->timeout(5)->withToken($token)
                 ->post($this->apiUrl.'/api/v1/auth/logout');
 
             return $response->successful();
         } catch (\Exception $e) {
-            Log::warning('SSO logout failed', ['error' => $e->getMessage()]);
+            Log::warning('SSO logout unavailable; local access was cleared.');
 
             return false;
         }
-    }
-
-    public function mapSsoRoleToOptsRole(string $ssoRole): string
-    {
-        return match ($ssoRole) {
-            'guest' => 'Viewer',
-            'standard' => 'Endorser',
-            'administrator', 'super_administrator' => 'Administrator',
-            default => throw new \InvalidArgumentException('Unknown SSO role.'),
-        };
     }
 }

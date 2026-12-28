@@ -2,30 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\FundType;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class FundTypeControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        // Seed roles
-        Role::create(['name' => 'Viewer', 'guard_name' => 'web']);
-        Role::create(['name' => 'Endorser', 'guard_name' => 'web']);
-        Role::create(['name' => 'Administrator', 'guard_name' => 'web']);
-    }
-
     public function test_administrator_can_access_fund_type_management(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->get('/admin/repositories/fund-types');
 
@@ -35,7 +25,7 @@ class FundTypeControllerTest extends TestCase
     public function test_viewer_cannot_access_fund_type_management(): void
     {
         $viewer = User::factory()->create();
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $response = $this->actingAs($viewer)->get('/admin/repositories/fund-types');
 
@@ -45,7 +35,7 @@ class FundTypeControllerTest extends TestCase
     public function test_endorser_cannot_access_fund_type_management(): void
     {
         $endorser = User::factory()->create();
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $response = $this->actingAs($endorser)->get('/admin/repositories/fund-types');
 
@@ -55,7 +45,7 @@ class FundTypeControllerTest extends TestCase
     public function test_can_create_fund_type_with_valid_data(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->post('/admin/repositories/fund-types', [
             'name' => 'Test Fund',
@@ -73,7 +63,7 @@ class FundTypeControllerTest extends TestCase
     public function test_cannot_create_fund_type_with_duplicate_name(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         FundType::create([
             'name' => 'Existing Fund',
@@ -93,7 +83,7 @@ class FundTypeControllerTest extends TestCase
     public function test_cannot_create_fund_type_with_duplicate_abbreviation(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         FundType::create([
             'name' => 'Existing Fund',
@@ -113,7 +103,7 @@ class FundTypeControllerTest extends TestCase
     public function test_can_update_fund_type(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $fundType = FundType::create([
             'name' => 'Original Fund',
@@ -139,7 +129,7 @@ class FundTypeControllerTest extends TestCase
     public function test_can_delete_fund_type(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $fundType = FundType::create([
             'name' => 'Test Fund',
@@ -158,7 +148,7 @@ class FundTypeControllerTest extends TestCase
     public function test_fund_type_list_includes_pagination(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         // Create 55 fund types to test pagination (limit is 50 per page)
         for ($i = 1; $i <= 55; $i++) {
@@ -181,7 +171,7 @@ class FundTypeControllerTest extends TestCase
     public function test_soft_deleted_fund_types_not_shown_in_list(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $activeFundType = FundType::create([
             'name' => 'Active Fund',
@@ -208,7 +198,7 @@ class FundTypeControllerTest extends TestCase
     public function test_seeded_fund_types_exist(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         // Run the seeder
         $this->seed(\Database\Seeders\FundTypeSeeder::class);
@@ -236,7 +226,7 @@ class FundTypeControllerTest extends TestCase
     public function test_abbreviation_accepts_up_to_20_characters(): void
     {
         $admin = User::factory()->create();
-        $admin->assignRole('Administrator');
+        $admin->setCurrentSsoRole(SsoRole::Administrator);
 
         $response = $this->actingAs($admin)->post('/admin/repositories/fund-types', [
             'name' => 'Long Abbreviation Fund',

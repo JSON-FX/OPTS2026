@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\Office;
 use App\Models\Procurement;
 use App\Models\Transaction;
@@ -22,16 +23,10 @@ class DashboardTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
-
     public function test_dashboard_loads_for_viewer(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -48,7 +43,7 @@ class DashboardTest extends TestCase
     {
         $office = Office::factory()->create();
         $user = User::factory()->create(['office_id' => $office->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -62,7 +57,7 @@ class DashboardTest extends TestCase
     public function test_dashboard_loads_for_administrator(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Administrator');
+        $user->setCurrentSsoRole(SsoRole::Administrator);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -81,7 +76,7 @@ class DashboardTest extends TestCase
     public function test_summary_cards_show_correct_procurement_counts(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         Procurement::factory()->count(3)->create(['status' => 'Created', 'created_by_user_id' => $user->id]);
         Procurement::factory()->count(2)->create(['status' => 'In Progress', 'created_by_user_id' => $user->id]);
@@ -104,7 +99,7 @@ class DashboardTest extends TestCase
     public function test_summary_cards_show_correct_transaction_counts(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
         $procurement = Procurement::factory()->create(['created_by_user_id' => $user->id]);
 
         Transaction::factory()->count(2)->create([
@@ -142,7 +137,7 @@ class DashboardTest extends TestCase
     public function test_office_workload_shows_active_transactions(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
         $office = Office::factory()->create(['name' => 'Test Office']);
         $procurement = Procurement::factory()->create(['created_by_user_id' => $user->id]);
 
@@ -181,7 +176,7 @@ class DashboardTest extends TestCase
     public function test_office_workload_excludes_completed_and_cancelled(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
         $office = Office::factory()->create();
         $procurement = Procurement::factory()->create(['created_by_user_id' => $user->id]);
 
@@ -211,7 +206,7 @@ class DashboardTest extends TestCase
     public function test_dashboard_empty_state(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -233,7 +228,7 @@ class DashboardTest extends TestCase
     public function test_dashboard_includes_activity_feed_prop(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -247,7 +242,7 @@ class DashboardTest extends TestCase
     public function test_dashboard_includes_stagnant_transactions_prop(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -261,7 +256,7 @@ class DashboardTest extends TestCase
     public function test_activity_feed_returns_data_with_actions(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
         $office1 = Office::factory()->create();
         $office2 = Office::factory()->create();
         $procurement = Procurement::factory()->create(['created_by_user_id' => $user->id]);
@@ -292,7 +287,7 @@ class DashboardTest extends TestCase
     public function test_activity_feed_empty_state(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -305,7 +300,7 @@ class DashboardTest extends TestCase
     public function test_stagnant_transactions_empty_state(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -318,7 +313,7 @@ class DashboardTest extends TestCase
     public function test_stagnant_transactions_with_overdue_data(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
         $office = Office::factory()->create();
         $procurement = Procurement::factory()->create(['created_by_user_id' => $user->id]);
 
@@ -347,11 +342,11 @@ class DashboardTest extends TestCase
 
     public function test_dashboard_all_roles_see_activity_and_stagnant(): void
     {
-        $roles = ['Viewer', 'Endorser', 'Administrator'];
+        $roles = SsoRole::cases();
 
         foreach ($roles as $roleName) {
             $user = User::factory()->create();
-            $user->assignRole($roleName);
+            $user->setCurrentSsoRole($roleName);
 
             $this->actingAs($user)
                 ->get(route('dashboard'))
@@ -370,7 +365,7 @@ class DashboardTest extends TestCase
     public function test_dashboard_includes_sla_performance_prop(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -387,7 +382,7 @@ class DashboardTest extends TestCase
     public function test_office_performance_calculation_with_known_data(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Administrator');
+        $user->setCurrentSsoRole(SsoRole::Administrator);
 
         $office = Office::factory()->create(['name' => 'BAC Office', 'abbreviation' => 'BAC']);
         $procurement = Procurement::factory()->create(['created_by_user_id' => $user->id]);
@@ -435,7 +430,7 @@ class DashboardTest extends TestCase
     public function test_incident_summary_month_over_month(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $procurement = Procurement::factory()->create(['created_by_user_id' => $user->id]);
         $transaction = Transaction::factory()->create([
@@ -471,7 +466,7 @@ class DashboardTest extends TestCase
     public function test_volume_summary_by_category(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
         $procurement = Procurement::factory()->create(['created_by_user_id' => $user->id]);
 
         // Current month: 2 PR, 1 PO
@@ -520,7 +515,7 @@ class DashboardTest extends TestCase
     public function test_sla_performance_empty_state(): void
     {
         $user = User::factory()->create();
-        $user->assignRole('Viewer');
+        $user->setCurrentSsoRole(SsoRole::Guest);
 
         $this->actingAs($user)
             ->get(route('dashboard'))
@@ -538,11 +533,11 @@ class DashboardTest extends TestCase
 
     public function test_all_roles_see_sla_performance(): void
     {
-        $roles = ['Viewer', 'Endorser', 'Administrator'];
+        $roles = SsoRole::cases();
 
         foreach ($roles as $roleName) {
             $user = User::factory()->create();
-            $user->assignRole($roleName);
+            $user->setCurrentSsoRole($roleName);
 
             $this->actingAs($user)
                 ->get(route('dashboard'))

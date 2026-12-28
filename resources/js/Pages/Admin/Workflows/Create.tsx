@@ -39,7 +39,7 @@ export default function Create({ offices, actionTakenOptions, creationActionTake
         steps: [
             { office_id: null as number | null, expected_days: 1, action_taken_id: null as number | null },
             { office_id: null as number | null, expected_days: 1, action_taken_id: null as number | null },
-        ],
+        ] as StepData[],
     });
 
     // Track unsaved changes

@@ -1,3 +1,5 @@
+export type SsoRole = 'guest' | 'standard' | 'administrator' | 'super_administrator';
+
 export interface User {
     id: number;
     name: string;
@@ -10,16 +12,11 @@ export interface User {
     last_sso_login_at?: string;
     created_at: string;
     updated_at: string;
-    roles?: Role[];
+    sso_role: SsoRole | null;
+    sso_role_label: string | null;
+    can_process_transactions: boolean;
+    can_administer: boolean;
     office?: Office;
-}
-
-export interface Role {
-    id: number;
-    name: string;
-    guard_name: string;
-    created_at: string;
-    updated_at: string;
 }
 
 export interface Office {
@@ -163,6 +160,11 @@ export interface Transaction {
     current_office_id: number | null;
     current_user_id: number | null;
     current_step_id: number | null;
+    current_substep_id?: number | null;
+    parent_started_at?: string | null;
+    current_substep?: WorkflowSubstep | null;
+    eta_current_substep?: string | null;
+    substep_delay_days?: number;
     received_at: string | null;
     endorsed_at: string | null;
     created_by_user_id: number;
@@ -336,6 +338,16 @@ export interface Workflow {
  * Each step represents an office in the transaction routing sequence,
  * with an expected number of days to complete the step.
  */
+export interface WorkflowSubstep {
+    id: number;
+    workflow_step_id: number;
+    office_id: number;
+    step_order: number;
+    expected_days: number;
+    action_taken_id: number | null;
+    office?: Office;
+}
+
 export interface WorkflowStep {
     id: number;
     workflow_id: number;
@@ -347,6 +359,7 @@ export interface WorkflowStep {
     created_at: string;
     updated_at: string;
     workflow?: Workflow;
+    substeps?: WorkflowSubstep[];
     office?: Office;
     action_taken?: { id: number; description: string };
 }
@@ -372,6 +385,8 @@ export interface TransactionAction {
     from_user_id: number;
     to_user_id: number | null;
     workflow_step_id: number | null;
+    workflow_substep_id?: number | null;
+    parent_started_at?: string | null;
     is_out_of_workflow: boolean;
     notes: string | null;
     reason: string | null;
@@ -416,7 +431,21 @@ export type TimelineStepStatus = 'completed' | 'current' | 'upcoming';
 /**
  * Story 3.10 - Individual step in the transaction timeline.
  */
+export interface TimelineSubstep {
+    id: number;
+    step_order: number;
+    office: { id?: number; name: string; abbreviation?: string } | null;
+    expected_days: number;
+    status?: TimelineStepStatus;
+    eta?: string | null;
+    completed_at?: string | null;
+    actual_days?: number | null;
+    is_overdue?: boolean;
+}
+
 export interface TimelineStep {
+    substeps?: TimelineSubstep[];
+    completed_substeps?: number;
     step_order: number;
     office: { id: number; name: string; abbreviation?: string };
     expected_days: number;
@@ -462,6 +491,7 @@ export interface ActionHistoryEntry {
     reason: string | null;
     is_out_of_workflow: boolean;
     workflow_step_order: number | null;
+    workflow_substep_order?: number | null;
     created_at: string;
 }
 
@@ -581,8 +611,8 @@ export interface SsoDirectoryUser {
     uuid: string;
     full_name: string;
     initials: string;
-    role: 'guest' | 'standard' | 'administrator' | 'super_administrator';
-    opts_role: 'Viewer' | 'Endorser' | 'Administrator';
+    role: SsoRole;
+    access_label: 'View records' | 'Process records' | 'Administer OPTS';
     office_id: number | null;
     office_name: string | null;
     office_abbreviation: string | null;

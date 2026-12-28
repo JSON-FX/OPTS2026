@@ -41,33 +41,54 @@ class SSOServiceTest extends TestCase
         $this->assertStringContainsString('redirect_uri=', $url);
     }
 
-    public function test_validate_token_returns_data_on_success(): void
+    #[DataProvider('exchangeExpiries')]
+    public function test_exchange_validates_bearer_type_and_expiry_shape(array $payload, bool $valid): void
     {
-        Http::fake([
-            '*/api/v1/sso/validate' => Http::response([
-                'employee' => [
-                    'uuid' => 'test-uuid',
-                    'name' => 'Test User',
-                    'email' => 'test@example.com',
-                ],
-            ]),
-        ]);
-
-        $result = $this->service->validateToken('valid-token');
-
-        $this->assertNotNull($result);
-        $this->assertEquals('test-uuid', $result['employee']['uuid']);
+        Http::fake(['*/sso/exchange' => Http::response($payload)]);
+        if (! $valid) {
+            $this->expectException(SSOUnavailableException::class);
+        }
+        $result = $this->service->exchangeCode('one-use-code');
+        if ($valid) {
+            $this->assertSame($payload['expires_in'], $result['expires_in']);
+            $this->assertSame($payload['access_token'], $result['access_token']);
+            Http::assertSent(fn (Request $request) => $request->hasHeader('X-Client-ID', 'test-client')
+                && $request->hasHeader('X-Client-Secret', 'test-secret')
+                && $request['redirect_uri'] === 'https://opts.example.test/auth/sso/callback');
+        }
     }
 
-    public function test_validate_token_returns_null_on_failure(): void
+    public static function exchangeExpiries(): array
     {
-        Http::fake([
-            '*/api/v1/sso/validate' => Http::response(['error' => 'invalid'], 401),
-        ]);
+        $valid = ['access_token' => 'app-scoped-token', 'token_type' => 'Bearer', 'expires_in' => 60];
 
-        $result = $this->service->validateToken('invalid-token');
+        return [
+            'positive' => [$valid, true],
+            'explicit null' => [array_replace($valid, ['expires_in' => null]), true],
+            'missing expiry' => [array_diff_key($valid, ['expires_in' => null]), false],
+            'zero' => [array_replace($valid, ['expires_in' => 0]), false],
+            'negative' => [array_replace($valid, ['expires_in' => -1]), false],
+            'string expiry' => [array_replace($valid, ['expires_in' => '60']), false],
+            'blank token' => [array_replace($valid, ['access_token' => ' ']), false],
+            'wrong type' => [array_replace($valid, ['token_type' => 'Basic']), false],
+            'malformed type' => [array_replace($valid, ['token_type' => []]), false],
+        ];
+    }
 
-        $this->assertNull($result);
+    #[DataProvider('invalidDecisions')]
+    public function test_unknown_role_or_invalid_employee_cannot_authorize(array $payload): void
+    {
+        Http::fake(['*/sso/authorize' => Http::response($payload)]);
+        $this->assertNull($this->service->authorize('app-token'));
+    }
+
+    public static function invalidDecisions(): array
+    {
+        return [
+            [['authorized' => true, 'role' => 'owner', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840']]],
+            [['authorized' => true, 'role' => 'standard', 'employee' => ['uuid' => 'invalid']]],
+            [['authorized' => true, 'role' => ['administrator'], 'employee' => []]],
+        ];
     }
 
     public function test_authorize_returns_data_on_success(): void
@@ -75,7 +96,7 @@ class SSOServiceTest extends TestCase
         Http::fake([
             '*/api/v1/sso/authorize' => Http::response([
                 'authorized' => true,
-                'role' => 'standard',
+                'role' => 'standard', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840'],
             ]),
         ]);
 
@@ -94,6 +115,133 @@ class SSOServiceTest extends TestCase
         $result = $this->service->authorize('invalid-token');
 
         $this->assertNull($result);
+    }
+
+    public function test_authorization_reuse_is_bound_to_the_request_token_and_client(): void
+    {
+        Http::fake(['*/api/v1/sso/authorize' => Http::response(['authorized' => true, 'role' => 'standard', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840']])]);
+        $request = \Illuminate\Http\Request::create('/dashboard');
+
+        $this->service->authorizeForRequest($request, 'first-token');
+        app(SSOService::class)->authorizeForRequest($request, 'first-token');
+        Http::assertSentCount(1);
+
+        $this->service->authorizeForRequest($request, 'replacement-token');
+        $this->service->authorizeForRequest(\Illuminate\Http\Request::create('/next'), 'first-token');
+        config(['services.lgu_sso.client_secret' => 'replacement-client-secret']);
+        app(SSOService::class)->authorizeForRequest($request, 'first-token');
+        Http::assertSentCount(4);
+
+        // Callers without an inbound request always verify authorization anew.
+        $this->service->authorize('first-token');
+        $this->service->authorize('first-token');
+        Http::assertSentCount(6);
+    }
+
+    public function test_denials_are_not_reused_as_successful_request_authorization(): void
+    {
+        Http::fake(['*/api/v1/sso/authorize' => Http::sequence()
+            ->push(['authorized' => false])->push(['authorized' => true, 'role' => 'standard', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840']])]);
+        $request = \Illuminate\Http\Request::create('/example');
+
+        $this->assertFalse($this->service->authorizeForRequest($request, 'token')['authorized']);
+        $this->assertTrue($this->service->authorizeForRequest($request, 'token')['authorized']);
+        Http::assertSentCount(2);
+    }
+
+    public static function retryHints(): array
+    {
+        return [
+            'seconds' => ['30', 30],
+            'date' => ['Thu, 15 Oct 2026 07:00:45 GMT', 45],
+            'past date' => ['Thu, 15 Oct 2026 06:00:00 GMT', 1],
+            'zero' => ['0', 1],
+            'bounded' => ['9999999999', 300],
+            'missing' => [null, 2],
+            'invalid' => ['not a delay', 2],
+            'negative' => ['-1', 2],
+        ];
+    }
+
+    #[DataProvider('retryHints')]
+    public function test_failure_cooldown_honors_retry_hints_and_recovers_without_caching_grants(?string $hint, int $delay): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-15 07:00:00 UTC'));
+        Http::fake(['*/api/v1/sso/authorize' => Http::sequence()
+            ->push([], 429, $hint === null ? [] : ['Retry-After' => $hint])
+            ->push(['authorized' => true, 'role' => 'standard', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840']])
+            ->push(['authorized' => false])]);
+
+        try {
+            $this->service->authorize('token');
+            $this->fail('Rate-limited authorization must fail closed.');
+        } catch (SSOUnavailableException $exception) {
+            $this->assertSame($delay, $exception->retryAfter);
+        }
+        try {
+            app(SSOService::class)->offices();
+            $this->fail('Another service instance must respect the shared cooldown.');
+        } catch (SSOUnavailableException $exception) {
+            $this->assertSame($delay, $exception->retryAfter);
+        }
+        Http::assertSentCount(1);
+
+        $this->travel($delay - 1)->seconds();
+        try {
+            $this->service->authorize('token');
+            $this->fail('The cooldown must last until its deadline.');
+        } catch (SSOUnavailableException $exception) {
+            $this->assertSame(1, $exception->retryAfter);
+        }
+        Http::assertSentCount(1);
+        $this->travel(1)->seconds();
+        $this->assertTrue($this->service->authorize('token')['authorized']);
+        $this->assertFalse($this->service->authorize('token')['authorized']);
+        Http::assertSentCount(3);
+    }
+
+    public function test_upstream_cooldown_is_scoped_to_the_application_client(): void
+    {
+        Http::fake(['*/api/v1/sso/authorize' => Http::sequence()
+            ->push([], 503, ['Retry-After' => '20'])
+            ->push(['authorized' => true, 'role' => 'standard', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840']])]);
+        try {
+            $this->service->authorize('token');
+            $this->fail('The first client must fail closed.');
+        } catch (SSOUnavailableException $exception) {
+            $this->assertSame(20, $exception->retryAfter);
+        }
+        config(['services.lgu_sso.client_id' => 'different-application']);
+        $this->assertTrue(app(SSOService::class)->authorize('token')['authorized']);
+        Http::assertSentCount(2);
+    }
+
+    public function test_denied_employee_does_not_start_a_client_wide_cooldown(): void
+    {
+        Http::fake(['*/api/v1/sso/authorize' => Http::sequence()
+            ->push([], 401)->push([], 403)->push(['authorized' => true, 'role' => 'standard', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840']])]);
+        $this->assertNull($this->service->authorize('expired-token'));
+        $this->assertNull($this->service->authorize('removed-grant-token'));
+        $this->assertTrue($this->service->authorize('other-employee-token')['authorized']);
+        Http::assertSentCount(3);
+    }
+
+    public function test_connection_failure_is_not_automatically_retried(): void
+    {
+        $attempts = 0;
+        Http::fake(function () use (&$attempts) {
+            $attempts++;
+            throw new ConnectionException('synthetic outage');
+        });
+        foreach (['authorize', 'offices'] as $method) {
+            try {
+                $method === 'authorize' ? $this->service->authorize('token') : $this->service->offices();
+                $this->fail('The request must fail closed.');
+            } catch (SSOUnavailableException $exception) {
+                $this->assertSame(2, $exception->retryAfter);
+            }
+        }
+        $this->assertSame(1, $attempts);
     }
 
     public function test_logout_returns_true_on_success(): void
@@ -118,32 +266,6 @@ class SSOServiceTest extends TestCase
         $this->assertFalse($result);
     }
 
-    public function test_map_sso_role_guest_to_viewer(): void
-    {
-        $this->assertEquals('Viewer', $this->service->mapSsoRoleToOptsRole('guest'));
-    }
-
-    public function test_map_sso_role_standard_to_endorser(): void
-    {
-        $this->assertEquals('Endorser', $this->service->mapSsoRoleToOptsRole('standard'));
-    }
-
-    public function test_map_sso_role_administrator_to_administrator(): void
-    {
-        $this->assertEquals('Administrator', $this->service->mapSsoRoleToOptsRole('administrator'));
-    }
-
-    public function test_map_sso_role_super_administrator_to_administrator(): void
-    {
-        $this->assertEquals('Administrator', $this->service->mapSsoRoleToOptsRole('super_administrator'));
-    }
-
-    public function test_unknown_role_is_rejected(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->service->mapSsoRoleToOptsRole('owner');
-    }
-
     #[DataProvider('unavailableResponses')]
     public function test_authorization_errors_fail_closed(int $status, mixed $payload): void
     {
@@ -159,7 +281,7 @@ class SSOServiceTest extends TestCase
             'server error' => [500, ['message' => 'Unavailable']],
             'rate limited' => [429, ['message' => 'Try later']],
             'malformed JSON' => [200, 'not-json'],
-            'missing decision' => [200, ['role' => 'standard']],
+            'missing decision' => [200, ['role' => 'standard', 'employee' => ['uuid' => '018f15d0-fba6-749c-ab35-6479c1dca840']]],
             'nonboolean decision' => [200, ['authorized' => 'true']],
         ];
     }

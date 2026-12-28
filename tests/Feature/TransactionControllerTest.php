@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\SsoRole;
 use App\Models\Office;
 use App\Models\Particular;
 use App\Models\Procurement;
@@ -17,16 +18,10 @@ class TransactionControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(\Database\Seeders\RoleSeeder::class);
-    }
-
     public function test_transactions_index_displays_all_transaction_types(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -88,7 +83,7 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_filters_by_reference_number(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -132,7 +127,7 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_filters_by_category(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -174,7 +169,7 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_filters_by_status(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -216,7 +211,7 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_filters_by_date_range(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -260,7 +255,7 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_filters_by_end_user_office(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office1 = Office::factory()->create(['name' => 'Office A']);
         $office2 = Office::factory()->create(['name' => 'Office B']);
@@ -301,10 +296,10 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_filters_by_created_by_me(): void
     {
         $user1 = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user1->assignRole('Endorser');
+        $user1->setCurrentSsoRole(SsoRole::Standard);
 
         $user2 = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user2->assignRole('Endorser');
+        $user2->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -344,7 +339,7 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_sorts_by_reference_number(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -389,7 +384,7 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_sorts_by_created_date(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -434,7 +429,7 @@ class TransactionControllerTest extends TestCase
     public function test_transactions_index_pagination(): void
     {
         $user = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $user->assignRole('Endorser');
+        $user->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -474,7 +469,7 @@ class TransactionControllerTest extends TestCase
     public function test_viewer_sees_only_view_details_action(): void
     {
         $viewer = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $viewer->assignRole('Viewer');
+        $viewer->setCurrentSsoRole(SsoRole::Guest);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();
@@ -502,7 +497,7 @@ class TransactionControllerTest extends TestCase
     public function test_endorser_sees_all_actions(): void
     {
         $endorser = User::factory()->create(['office_id' => Office::factory()->create()->id]);
-        $endorser->assignRole('Endorser');
+        $endorser->setCurrentSsoRole(SsoRole::Standard);
 
         $office = Office::factory()->create();
         $particular = Particular::factory()->create();

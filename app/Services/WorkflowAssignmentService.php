@@ -8,6 +8,7 @@ use App\Exceptions\NoActiveWorkflowException;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Workflow;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Service for assigning workflows to transactions on creation.
@@ -26,10 +27,10 @@ class WorkflowAssignmentService
     {
         return Workflow::where('category', $category)
             ->where('is_active', true)
-            ->whereHas('steps')
-            ->whereDoesntHave('steps', fn ($steps) => $steps->whereDoesntHave('office', fn ($offices) => $offices->where('is_active', true)->whereNotNull('sso_id')))
-            ->with('steps.office')
+            ->withAvailableOffices()
+            ->with('steps.office', 'steps.substeps.office')
             ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->first();
     }
 
@@ -55,26 +56,30 @@ class WorkflowAssignmentService
      */
     public function assignWorkflow(Transaction $transaction, User $user, ?int $workflowId = null): void
     {
-        $workflow = $workflowId === null ? $this->getActiveWorkflow($transaction->category) : Workflow::whereKey($workflowId)
-            ->where('category', $transaction->category)->where('is_active', true)
-            ->whereHas('steps')->whereDoesntHave('steps', fn ($steps) => $steps->whereDoesntHave('office', fn ($offices) => $offices->where('is_active', true)->whereNotNull('sso_id')))
-            ->first();
-
-        if (! $workflow) {
-            throw new NoActiveWorkflowException(
-                "No active workflow found for category: {$transaction->category}"
-            );
-        }
-
-        $firstStep = $workflow->getFirstStep();
-
-        $transaction->update([
-            'workflow_id' => $workflow->id,
-            'current_step_id' => $firstStep?->id,
-            'current_office_id' => $firstStep?->office_id ?? $user->office_id,
-            'current_user_id' => $firstStep?->office_id === $user->office_id ? $user->id : null,
-            'received_at' => now(),
-        ]);
+        DB::transaction(function () use ($transaction, $user, $workflowId) {
+            // Serialize the first assignment against structural edits of the same definition.
+            $query = Workflow::where('category', $transaction->category)->where('is_active', true)
+                ->withAvailableOffices()->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate();
+            if ($workflowId !== null) {
+                $query->whereKey($workflowId);
+            }
+            $workflow = $query->first();
+            if (! $workflow) {
+                throw new NoActiveWorkflowException("No active workflow found for category: {$transaction->category}");
+            }
+            $firstStep = $workflow->getFirstStep();
+            $firstSubstep = $firstStep?->substeps()->first();
+            $transaction->update([
+                'workflow_id' => $workflow->id,
+                'current_step_id' => $firstStep?->id,
+                'current_substep_id' => $firstSubstep?->id,
+                'parent_started_at' => $firstSubstep ? now() : null,
+                'current_office_id' => $firstStep?->office_id ?? $user->office_id,
+                'current_user_id' => $firstStep?->office_id === $user->office_id ? $user->id : null,
+                'received_at' => now(),
+            ]);
+            $transaction->unsetRelations();
+        });
     }
 
     /**
@@ -94,7 +99,7 @@ class WorkflowAssignmentService
             return null;
         }
 
-        $steps = $workflow->steps()->orderBy('step_order')->with('office')->get();
+        $steps = $workflow->steps()->orderBy('step_order')->with('office', 'substeps.office')->get();
 
         return [
             'workflow_id' => $workflow->id,
@@ -107,6 +112,7 @@ class WorkflowAssignmentService
                 'office_abbreviation' => $step->office?->abbreviation ?? 'Unknown',
                 'expected_days' => $step->expected_days,
                 'is_final_step' => $step->is_final_step,
+                'substeps' => $step->substeps,
             ])->toArray(),
         ];
     }
