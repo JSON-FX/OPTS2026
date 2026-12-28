@@ -12,14 +12,18 @@ done
 echo "MySQL is ready."
 
 # Run migrations
-echo "Running migrations..."
-php artisan migrate --force
+if [ "${APP_AUTO_MIGRATE:-true}" = "true" ]; then
+    echo "Running migrations..."
+    php artisan migrate --force
+fi
 
 # Seed reference data on first boot; users are provisioned only through SSO.
-REFERENCE_COUNT=$(php artisan tinker --execute="echo \App\Models\FundType::count();" 2>/dev/null || echo "0")
-if [ "$REFERENCE_COUNT" = "0" ]; then
-    echo "Seeding database..."
-    php artisan db:seed --force
+if [ "${APP_AUTO_SEED:-true}" = "true" ]; then
+    REFERENCE_COUNT=$(php artisan tinker --execute="echo \App\Models\FundType::count();" 2>/dev/null || echo "0")
+    if [ "$REFERENCE_COUNT" = "0" ]; then
+        echo "Seeding database..."
+        php artisan db:seed --force
+    fi
 fi
 
 # Cache configuration and routes

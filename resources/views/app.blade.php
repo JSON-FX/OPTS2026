@@ -10,6 +10,16 @@
         <!-- Favicon -->
         <link rel="icon" href="/favicon.png" type="image/png">
 
+        <!-- Public runtime settings only; confidential keys remain server-side. -->
+        <script>
+            window.EDTSRealtime = {{ Illuminate\Support\Js::from([
+                'key' => config('broadcasting.connections.reverb.key'),
+                'host' => parse_url(config('app.url'), PHP_URL_HOST),
+                'scheme' => parse_url(config('app.url'), PHP_URL_SCHEME),
+                'port' => parse_url(config('app.url'), PHP_URL_PORT) ?: (str_starts_with(config('app.url'), 'https://') ? 443 : 80),
+            ]) }};
+        </script>
+
         <!-- Scripts -->
         @routes
         @viteReactRefresh

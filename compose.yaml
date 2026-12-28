@@ -6,11 +6,6 @@ services:
     image: opts2026:local
     build:
       context: .
-      args:
-        VITE_REVERB_APP_KEY: ${REVERB_APP_KEY:?Set REVERB_APP_KEY in .env}
-        VITE_REVERB_HOST: opts.lgu.lan
-        VITE_REVERB_PORT: "443"
-        VITE_REVERB_SCHEME: https
     env_file:
       - .env
     environment:
@@ -28,6 +23,7 @@ services:
       SSO_API_URL: https://sso.lgu.lan
       SSO_UI_URL: https://sso-portal.lgu.lan
       SSO_REDIRECT_URI: https://opts.lgu.lan/auth/sso/callback
+      REVERB_APP_KEY: ${REVERB_APP_KEY:?Set REVERB_APP_KEY in .env}
       REVERB_HOST: 127.0.0.1
       REVERB_PORT: "6001"
       REVERB_SCHEME: http
