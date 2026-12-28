@@ -1,12 +1,21 @@
 name: Pull Requests
 
 on:
-  pull_request_target:
-    types: [opened]
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
 
-permissions:
-  pull-requests: write
+permissions: {}
 
 jobs:
-  uneditable:
-    uses: laravel/.github/.github/workflows/pull-requests.yml@main
+  maintainer-access:
+    name: Maintainer access
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify that maintainers can edit the branch
+        run: |
+          # Branches in this repository already allow maintainer edits.
+          if ! jq -e '.pull_request | .head.repo.id != null and
+            (.head.repo.id == .base.repo.id or .maintainer_can_modify == true)' "$GITHUB_EVENT_PATH" >/dev/null; then
+            echo "::error::Allow edits from maintainers on this fork before requesting review."
+            exit 1
+          fi
